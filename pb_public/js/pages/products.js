@@ -21,6 +21,8 @@ export async function render(app) {
     col("units").all({ sort: "name" }),
     col("suppliers").all({ sort: "name", fields: "id,name" }),
   ]);
+  const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  const brandName = new Map(brands.map((b) => [b.id, b.name]));
   const opt = (list, none) => [["", none], ...list.map((x) => [x.id, x.name])];
   app.innerHTML = `<div class="prod ss">
     <div class="pfilter">
@@ -33,7 +35,7 @@ export async function render(app) {
       ${select("Status", "f_status", [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]], "1", 'id="f_status"')}
       ${select("Product Group (กลุ่มสินค้า)", "f_group", opt(groups, "- ไม่ระบุกลุ่มสินค้า -"), "", 'id="f_group"').replace("<label>", '<label class="w2">')}
       ${select("Brand (ยี่ห้อสินค้า)", "f_brand", opt(brands, "- ไม่ระบุยี่ห้อสินค้า -"), "", 'id="f_brand"').replace("<label>", '<label class="w2">')}
-      ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "100 รายการ"], ["500", "500 รายการ"], ["1000", "1,000 รายการ"]], "", 'id="f_limit"').replace("<label>", '<label class="w2">')}
+      ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "100 รายการ"], ["500", "500 รายการ"], ["1000", "1,000 รายการ"]], "100", 'id="f_limit"').replace("<label>", '<label class="w2">')}
       ${mgr ? `<label class="chk lastbuy"><input type="checkbox" id="f_lastbuy"> แสดงราคาซื้อล่าสุด</label>` : ""}
     </div>
     <div class="pmid">
@@ -96,7 +98,7 @@ export async function render(app) {
       .map(
         (p, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${p.active ? "" : "void"}"><td class="n">${p.legacy_pn || ""}</td><td>${esc(p.code)}</td><td>${esc(p.barcode)}</td><td class="nm">${esc(p.name)}</td><td>${esc(p.unit)}</td>
         <td class="n">${fm(p.stock_qty)}</td><td class="n">${fm(p.price1)}</td><td class="n">${fm(p.price2)}</td><td class="n">${fm(p.price3)}</td>
-        <td>${esc(p.expand?.group?.name || "")}</td><td>${esc(p.expand?.brand?.name || "")}</td><td class="n">${fm(p.price4)}</td><td class="n">${fm(p.price5)}</td>
+        <td>${esc(groupName.get(p.group) || "")}</td><td>${esc(brandName.get(p.brand) || "")}</td><td class="n">${fm(p.price4)}</td><td class="n">${fm(p.price5)}</td>
         <td class="n">${fm(p.min_price)}</td><td class="n">${fm(p.std_cost)}</td>${NUMS.map((n) => `<td class="n">${fm(p["num_price" + n])}</td>`).join("")}<td>${esc(p.location || "")}</td>
         ${showCost() ? `<td class="n">${fm(p.last_buy_cost, 4)}</td>` : ""}</tr>`
       )
@@ -119,7 +121,8 @@ export async function render(app) {
     if ($("#f_group").value) parts.push(`group = ${q($("#f_group").value)}`);
     if ($("#f_brand").value) parts.push(`brand = ${q($("#f_brand").value)}`);
     const limit = Number($("#f_limit").value);
-    const query = { filter: parts.join(" && "), sort: "name", expand: "group,brand" };
+    // group/brand names come from the lists already loaded (no expand: smaller, faster responses)
+    const query = { filter: parts.join(" && "), sort: "name" };
     items = limit ? (await col("products").list({ ...query, perPage: limit, skipTotal: 1 })).items : await col("products").all(query);
     sel = items.length ? 0 : -1;
     paintGrid();
