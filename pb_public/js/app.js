@@ -349,36 +349,17 @@ async function renderLogin() {
   try {
     needSetup = (await api("/pos/setup")).needed;
   } catch {}
-  if (needSetup) {
-    app.innerHTML = `<form class="card login" id="f"><h2>เริ่มใช้งานครั้งแรก</h2>
-      <p class="mut">สร้างบัญชีผู้ดูแลระบบ (เจ้าของร้าน)</p>
-      <label>ชื่อร้าน / บริษัท<input name="company_name" required></label>
-      <label>ชื่อผู้ดูแล<input name="name" required></label>
-      <label>อีเมล (ใช้เข้าสู่ระบบ)<input name="email" type="email" required></label>
-      <label>รหัสผ่าน (อย่างน้อย 8 ตัว)<input name="password" type="password" minlength="8" required></label>
-      <p><button class="p big">สร้างและเข้าสู่ระบบ</button></p></form>`;
-    $("#f").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = Object.fromEntries(new FormData(e.target));
-      try {
-        await api("/pos/setup", { method: "POST", body: fd });
-        await login(fd.email, fd.password);
-        location.hash = "#/settings";
-        start();
-      } catch (err) {
-        toast(err.message, "err");
-      }
-    });
-    return;
-  }
   app.innerHTML = `<form class="card login" id="f"><h2>เข้าสู่ระบบ AmnatPOS</h2>
     <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" autocomplete="username" required autofocus></label>
     <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
-    <p><button class="p big">เข้าสู่ระบบ</button></p>
-    <p class="mut">พนักงานใหม่? <a href="#" id="regLink">ลงทะเบียนขอใช้งาน</a> (ผู้ดูแลต้องอนุมัติก่อนจึงเข้าได้)</p>
+    <p><button class="p big" style="width:100%">เข้าสู่ระบบ</button></p>
     <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div>
-    <div class="admin-login"><a class="btn" id="adminBtn" href="/_/" target="_blank" rel="noopener" title="ผู้ดูแลระบบ (superuser) เข้าหน้าจัดการฐานข้อมูล PocketBase แยกจากพนักงาน">Admin</a>
-      <span class="mut">สำหรับผู้ดูแลระบบ (superuser) เท่านั้น</span></div></form>`;
+    <div class="login-more">
+      ${needSetup ? `<button type="button" id="setupBtn" class="p">สร้างร้าน (ใช้งานครั้งแรก)</button>` : ""}
+      <button type="button" id="regBtn" title="พนักงานใหม่ขอใช้งาน ผู้ดูแลต้องอนุมัติก่อนจึงเข้าได้">ลงทะเบียน (Sign up)</button>
+      <a class="btn adm" id="adminBtn" href="/_/" target="_blank" rel="noopener" title="ผู้ดูแลระบบ (superuser) เข้าหน้าจัดการฐานข้อมูล PocketBase แยกจากพนักงาน">Admin</a>
+    </div>
+    ${needSetup ? `<p class="mut">ยังไม่มีร้านในระบบ กด "สร้างร้าน" เพื่อตั้งค่าครั้งแรกก่อน</p>` : ""}</form>`;
   googleProvider().then((g) => {
     if (!g) return;
     $("#gbox").hidden = false;
@@ -395,9 +376,33 @@ async function renderLogin() {
       toast(err.status === 400 ? "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" : err.message, "err"); // 403: waiting for approval / switched off
     }
   });
-  $("#regLink").addEventListener("click", async (e) => {
-    e.preventDefault();
-    const { dialog } = await import("./ui.js");
+  // first-time setup (create the shop and the owner's account): its own button, not mixed into the login form
+  $("#setupBtn")?.addEventListener("click", async () => {
+    let creds = null;
+    const ok = await dialog({
+      title: "สร้างร้าน (ใช้งานครั้งแรก)",
+      body: `<p class="mut">สร้างบัญชีผู้ดูแลระบบ (เจ้าของร้าน)</p>
+        <label>ชื่อร้าน / บริษัท<input name="company_name" required autofocus></label>
+        <label>ชื่อผู้ดูแล<input name="name" required></label>
+        <label>อีเมล (ใช้เข้าสู่ระบบ)<input name="email" type="email" required></label>
+        <label>รหัสผ่าน (อย่างน้อย 8 ตัว)<input name="password" type="password" minlength="8" required></label>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "สร้างและเข้าสู่ระบบ", value: true, cls: "p", submit: true }],
+      async onSubmit(dlg) {
+        const fd = Object.fromEntries([...dlg.querySelectorAll("input")].map((i) => [i.name, i.value.trim()]));
+        await api("/pos/setup", { method: "POST", body: fd });
+        creds = fd;
+      },
+    });
+    if (!ok || !creds) return;
+    try {
+      await login(creds.email, creds.password);
+      location.hash = "#/settings";
+      start();
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+  $("#regBtn").addEventListener("click", async () => {
     const ok = await dialog({
       title: "ลงทะเบียนพนักงานใหม่",
       body: `<label>ชื่อ-นามสกุล<input name="name" required autofocus></label>

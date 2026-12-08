@@ -318,7 +318,6 @@ td.sel { background: #eef5ff; }
 .brlist .radio { display: flex; align-items: center; gap: 8px; font-size: 15px; cursor: pointer; }
 .brlist .radio input { width: auto; margin: 0; }
 /* login: separate Admin (superuser) button, opens the PocketBase admin */
-.login .admin-login { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #ddd; }
-.login .admin-login .btn { display: inline-block; padding: 6px 16px; border: 1px solid #555; border-radius: 4px; background: #333; color: #fff; text-decoration: none; font-weight: bold; }
-.login .admin-login .btn:hover { background: #000; }
-.login .admin-login .mut { font-size: 12px; }
+.login .login-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #ddd; }
+.login .login-more .adm { margin-left: auto; display: inline-block; padding: 6px 16px; border: 1px solid #555; border-radius: 4px; background: #333; color: #fff; text-decoration: none; font-weight: bold; }
+.login .login-more .adm:hover { background: #000; }
