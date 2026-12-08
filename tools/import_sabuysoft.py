@@ -39,9 +39,13 @@ except ImportError:
 TH = dt.timedelta(hours=7)  # SabuySoft stores Bangkok local time
 
 
+ID_TAG = ""  # --id-tag: a second SabuySoft database (another branch) uses its own ids, e.g. "b2"
+
+
 def rid(prefix, n):
-    """15-char PocketBase id from a legacy number."""
-    return f"{prefix}{int(n):0{15 - len(prefix)}d}"
+    """15-char PocketBase id from a legacy number (pn0000000004474, or pnb200000004474 with --id-tag b2)."""
+    p = prefix + ID_TAG
+    return f"{p}{int(n):0{15 - len(p)}d}"
 
 
 def s(v):
@@ -88,6 +92,17 @@ class PB:
             r.raise_for_status()
             j = r.json()
             out += [x["id"] for x in j["items"]]
+            if page >= j.get("totalPages", 1):
+                return out
+            page += 1
+
+    def all(self, col, fields):
+        out, page = [], 1
+        while True:
+            r = self.s.get(f"{self.url}/api/collections/{col}/records", params={"perPage": 500, "page": page, "fields": fields, "skipTotal": 0})
+            r.raise_for_status()
+            j = r.json()
+            out += j["items"]
             if page >= j.get("totalPages", 1):
                 return out
             page += 1
@@ -196,8 +211,13 @@ def main():
     ap.add_argument("--only-staff", action="store_true", help="นำเข้าเฉพาะพนักงาน (Officer) ใช้กับระบบที่ย้ายข้อมูลไปแล้ว")
     ap.add_argument("--admin", action="append", default=[], help="ชื่อผู้ใช้ใน SabuySoft ที่จะเป็นผู้ดูแลระบบ เช่น --admin judas2nd (ใส่ซ้ำได้)")
     ap.add_argument("--ask-password", action="append", default=[], help="ชื่อผู้ใช้ที่จะพิมพ์รหัสผ่านให้ตอนนำเข้า (ไม่ต้องตั้งใหม่ตอนเข้าครั้งแรก)")
+    ap.add_argument("--branch-code", help="ฐานข้อมูลของอีกสาขา: รหัสสาขาใน AmnatPOS เช่น 02 (ไม่ใส่ = สาขาแรก)")
+    ap.add_argument("--branch-name", help="ชื่อสาขาใน AmnatPOS เช่น สาขา 2")
+    ap.add_argument("--id-tag", default="", help="ฐานข้อมูลของอีกสาขา: 2 ตัวอักษรใส่ใน id ไม่ให้ชนกับสาขาแรก เช่น b2")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    global ID_TAG
+    ID_TAG = a.id_tag
 
     pb = PB(a.pb_url, a.pb_email, a.pb_password, a.dry_run)
     if a.only_staff:
@@ -212,10 +232,15 @@ def main():
 
     branch = rows(cur, "SELECT TOP 1 BranchNumber, Name, BranchName, RDBranchName, Address, Tel, TaxCode FROM Branch ORDER BY BranchNumber")
     # the old data goes into the shop's first branch (the one made by the setup page), so stock is not split by mistake
-    branch_id = pb.first_id("branches") or rid("bh", branch[0]["BranchNumber"] if branch else 1)
+    if a.branch_code:
+        # another branch's database: its own branch record, found or made by code
+        r = pb.s.get(f"{pb.url}/api/collections/branches/records", params={"filter": f'code = "{a.branch_code}"', "perPage": 1}).json()["items"]
+        branch_id = r[0]["id"] if r else rid("bh", int(a.branch_code) if a.branch_code.isdigit() else 2)
+    else:
+        branch_id = pb.first_id("branches") or rid("bh", branch[0]["BranchNumber"] if branch else 1)
     if branch:
         b = branch[0]
-        pb.upsert("branches", [{"id": branch_id, "legacy_no": b["BranchNumber"], "code": f"{b['BranchNumber']:02d}", "name": s(b["BranchName"]) or s(b["Name"]) or "สำนักงานใหญ่", "rd_branch": s(b["RDBranchName"]), "address": s(b["Address"]), "tel": s(b["Tel"]), "tax_id": s(b["TaxCode"]), "active": True, "vat_registered": True}])
+        pb.upsert("branches", [{"id": branch_id, "legacy_no": b["BranchNumber"], "code": a.branch_code or f"{b['BranchNumber']:02d}", "name": a.branch_name or s(b["BranchName"]) or s(b["Name"]) or "สำนักงานใหญ่", "rd_branch": s(b["RDBranchName"]), "address": s(b["Address"]), "tel": s(b["Tel"]), "tax_id": s(b["TaxCode"]), "active": True, "vat_registered": True}])
 
     # ---------- staff ----------
     import_officers(pb, cur, branch_id, {x.lower() for x in a.admin}, {x.lower() for x in a.ask_password})
@@ -229,18 +254,31 @@ def main():
         by = lambda n: rid("us", n) if n and rid("us", n) in officer_ids else ""
         return {"created_by": by(x.get("CONumber")), "updated_by": by(x.get("UONumber")), "ctime": utc(x.get("CTime")), "utime": utc(x.get("UTime") or x.get("CTime"))}
 
+    # Another branch's database going into a system that already has the first branch (--branch-code with --id-tag):
+    # groups, brands, units, services and products that already exist (same barcode, or same name) are used as they are,
+    # the rest are added. Customers, suppliers and bills of this branch are always its own records.
+    norm = lambda v: " ".join(s(v).split()).lower()
+    other = lambda r: ID_TAG and not r["id"][2:4] == ID_TAG  # a record of the first branch (not made by this import)
+    def by_name(col):
+        return {norm(r["name"]): r["id"] for r in pb.all(col, "id,name") if other(r)} if ID_TAG else {}
+
     groups = rows(cur, "SELECT * FROM ProductGroup")
-    pb.upsert("product_groups", [{"id": rid("gr", g["ID"]), "legacy_id": g["ID"], "name": s(g["Name"]) or f"กลุ่ม {g['ID']}", "active": g["Status"] is None, **audit(g)} for g in groups], "กลุ่มสินค้า")
+    have = by_name("product_groups")
+    gmap = {g["ID"]: have.get(norm(g["Name"])) or rid("gr", g["ID"]) for g in groups}
+    pb.upsert("product_groups", [{"id": gmap[g["ID"]], "legacy_id": g["ID"], "name": s(g["Name"]) or f"กลุ่ม {g['ID']}", "active": g["Status"] is None, **audit(g)} for g in groups if gmap[g["ID"]] == rid("gr", g["ID"])], "กลุ่มสินค้า")
     group_ids = {g["ID"] for g in groups}
     brands = rows(cur, "SELECT * FROM Brand")
-    pb.upsert("brands", [{"id": rid("br", b["ID"]), "legacy_id": b["ID"], "name": s(b["Name"]) or f"ยี่ห้อ {b['ID']}", "active": b["Status"] is None, **audit(b)} for b in brands], "ยี่ห้อ")
+    have = by_name("brands")
+    bmap = {b["ID"]: have.get(norm(b["Name"])) or rid("br", b["ID"]) for b in brands}
+    pb.upsert("brands", [{"id": bmap[b["ID"]], "legacy_id": b["ID"], "name": s(b["Name"]) or f"ยี่ห้อ {b['ID']}", "active": b["Status"] is None, **audit(b)} for b in brands if bmap[b["ID"]] == rid("br", b["ID"])], "ยี่ห้อ")
     brand_ids = {b["ID"] for b in brands}
 
     unit_names = {s(u["UnitName"]) for u in rows(cur, "SELECT UnitName FROM Unit")}
     unit_names |= {s(u["SUnit"]) for u in rows(cur, "SELECT DISTINCT SUnit FROM Product")}
     unit_names |= {s(u["LUnit"]) for u in rows(cur, "SELECT DISTINCT LUnit FROM ProductUnit")}
     unit_names.discard("")
-    pb.upsert("units", [{"id": rid("un", i + 1), "name": n[:40]} for i, n in enumerate(sorted(unit_names))], "หน่วย")
+    have = {r["name"] for r in pb.all("units", "id,name") if other(r)} if ID_TAG else set()
+    pb.upsert("units", [{"id": rid("un", i + 1), "name": n[:40]} for i, n in enumerate(sorted(unit_names)) if n[:40] not in have], "หน่วย")
 
     currency = {c["ID"]: s(c["Name"]) for c in rows(cur, "SELECT ID, Name FROM Currency")}
     sups = rows(cur, "SELECT * FROM Supplier")
@@ -282,7 +320,9 @@ def main():
     addrs = rows(cur, "SELECT * FROM CustomerShippingAddress")
     keep = {rid("ca", pair(x["CustomerNumber"], x["ID"])) for x in addrs}
     # earlier versions used the ID alone, which mixed up addresses of different customers: remove those
-    pb.delete("customer_addresses", [i for i in pb.ids("customer_addresses") if i.startswith("ca") and i not in keep])
+    # (only this import's own ids: with --id-tag the first branch's addresses are never touched)
+    mine = lambda i: i.startswith("ca") and (i[2:4] == ID_TAG if ID_TAG else i[2:].isdigit())
+    pb.delete("customer_addresses", [i for i in pb.ids("customer_addresses") if mine(i) and i not in keep])
     pb.upsert(
         "customer_addresses",
         [
@@ -303,12 +343,14 @@ def main():
             "ผู้ติดต่อเพิ่มเติม",
         )
     svc = rows(cur, "SELECT * FROM Service")
+    have = by_name("services")
+    svc = [x for x in svc if norm(x["Name"]) not in have]
     pb.upsert(
         "services",
         [
             {
                 "id": rid("sv", x["SVN"]), "legacy_id": x["SVN"], "name": s(x["Name"]) or f"บริการ {x['SVN']}", **{f"price{i}": f(x[f"Price{i}"]) for i in range(1, 6)},
-                "group": rid("gr", x["GroupID"]) if x["GroupID"] in group_ids else "", "hot": x["HotProduct"] == 1, "active": x["Status"] is None, **audit(x),
+                "group": gmap[x["GroupID"]] if x["GroupID"] in group_ids else "", "hot": x["HotProduct"] == 1, "active": x["Status"] is None, **audit(x),
             }
             for x in svc
         ],
@@ -328,6 +370,20 @@ def main():
             last_cost[pn] = f(max(pos, key=lambda l: l["CanUseTime"] or dt.datetime.min)["BuyPrice"])
 
     prods = rows(cur, "SELECT * FROM Product")
+    # the same product already in the system (first branch): same main barcode, else same name
+    pmap, old_total = {}, {}
+    if ID_TAG:
+        existing = [r for r in pb.all("products", "id,barcode,name,stock_qty") if other(r)]
+        by_bc = {s(r["barcode"]): r for r in existing if s(r["barcode"])}
+        by_nm = {norm(r["name"]): r for r in existing}
+        for p in prods:
+            r = by_bc.get(s(p["Barcode"])) if s(p["Barcode"]) else None
+            r = r or by_nm.get(norm(p["Name"]))
+            if r:
+                pmap[p["PN"]] = r["id"]
+                old_total[r["id"]] = r.get("stock_qty") or 0
+        print(f"  สินค้าที่มีอยู่แล้ว (บาร์โค้ด/ชื่อตรงกัน): {len(pmap)} จาก {len(prods)}")
+    P = lambda pn: pmap.get(pn) or rid("pn", pn)
     loc = {l["PN"]: s(l["Location"]) for l in rows(cur, "SELECT PN, Location FROM ProductLocation WHERE Status IS NULL AND Location IS NOT NULL")}
     pb.upsert(
         "products",
@@ -337,11 +393,12 @@ def main():
                 "unit": s(p["SUnit"])[:40], **{f"price{i}": f(p[f"Price{i}"]) for i in range(1, 6)}, "min_price": f(p["MinPrice"]), "std_cost": f(p["StandardCost"]),
                 "last_buy_cost": last_cost.get(p["PN"], f(p["StandardCost"])), "stock_qty": round(sum(f(l["Number"]) for l in by_pn.get(p["PN"], [])), 4),
                 "allow_decimal": p["AllowDecimal"] == 1, "vat": p["VatStatus"] != 0, "is_produced": p["FinishProduct"] == 1, "hot": p["HotProduct"] == 1,
-                "active": p["Status"] is None, "group": rid("gr", p["GroupID"]) if p["GroupID"] in group_ids else "", "brand": rid("br", p["BrandID"]) if p["BrandID"] in brand_ids else "",
+                "active": p["Status"] is None, "group": gmap[p["GroupID"]] if p["GroupID"] in group_ids else "", "brand": bmap[p["BrandID"]] if p["BrandID"] in brand_ids else "",
                 "comment": s(p["Comment"]), **{f"num_price{i}": f(p[f"NumPrice{i}"]) for i in range(2, 6)},
                 "location": loc.get(p["PN"], ""),
             }
             for p in prods
+            if p["PN"] not in pmap
         ],
         "สินค้า",
     )
@@ -360,16 +417,16 @@ def main():
                 "m_unit": s(u["MUnit"])[:40], "m_per_l": f(u["NumMPerLUnit"]), "use_default": u["UseDefault"] == 1,
             }
             for i, u in enumerate(units)
-            if u["PN"] in pn_ids and s(u["LUnit"])
+            if u["PN"] in pn_ids and u["PN"] not in pmap and s(u["LUnit"])
         ],
         "หน่วยขายอื่น",
     )
     jbs = rows(cur, "SELECT Barcode, PN FROM JoinBarcode WHERE Status IS NULL")
-    seen = set()
+    seen = {r["barcode"] for r in pb.all("join_barcodes", "id,barcode") if other(r)} if ID_TAG else set()
     jrecs = []
     for i, j in enumerate(jbs):
         bc = s(j["Barcode"])
-        if bc and j["PN"] in pn_ids and bc not in seen:
+        if bc and j["PN"] in pn_ids and j["PN"] not in pmap and bc not in seen:
             seen.add(bc)
             jrecs.append({"id": rid("jb", i + 1), "product": rid("pn", j["PN"]), "barcode": bc[:100]})
     pb.upsert("join_barcodes", jrecs, "บาร์โค้ดร่วม")
@@ -393,17 +450,46 @@ def main():
         for l, q in reversed(keep):
             n += 1
             lots.append({
-                "id": rid("lt", n), "product": rid("pn", pn), "branch": branch_id, "source": "import", "source_id": f"{l['BillType']}-{l['BillNumber']}",
+                "id": rid("lt", n), "product": P(pn), "branch": branch_id, "source": "import", "source_id": f"{l['BillType']}-{l['BillNumber']}",
                 "doc_no": f"ยกมา {l['BillType']}-{l['BillNumber']}", "date": utc(l["CanUseTime"]), "qty_in": q, "qty_left": q, "unit_cost": f(l["BuyPrice"]), "vat_pct": f(l["PercentVat"]),
             })
         moves.append({
-            "id": rid("mo", pn), "product": rid("pn", pn), "branch": branch_id, "type": "opening", "qty": net, "unit_cost": last_cost.get(pn, 0), "balance_after": net,
+            "id": rid("mo", pn), "product": P(pn), "branch": branch_id, "type": "opening", "qty": net, "unit_cost": last_cost.get(pn, 0), "balance_after": net,
             "doc_no": "ยอดยกมาจาก SabuySoft", "note": f"นำเข้า {dt.date.today().isoformat()}",
         })
-        bstock.append({"id": rid("bs", pn), "product": rid("pn", pn), "branch": branch_id, "qty": net})
+        bstock.append({"id": rid("bs", pn), "product": P(pn), "branch": branch_id, "qty": net})
+    # several old products can be the same product in the system: one opening move and one branch row each
+    if pmap:
+        merged = {}
+        for b in bstock:
+            m = merged.setdefault(b["product"], {**b, "qty": 0})
+            m["qty"] = round(m["qty"] + b["qty"], 4)
+        bstock = list(merged.values())
+        mv = {}
+        for m in moves:
+            x = mv.setdefault(m["product"], {**m, "qty": 0, "balance_after": 0})
+            x["qty"] = x["balance_after"] = round(x["qty"] + m["qty"], 4)
+        moves = list(mv.values())
+    # a branch row made earlier (e.g. by a reorder point) keeps its id
+    if not pb.dry:
+        r = pb.all("branch_stock", "id,product,branch")
+        held = {x["product"]: x["id"] for x in r if x["branch"] == branch_id}
+        for b in bstock:
+            b["id"] = held.get(b["product"], b["id"])
     if not a.skip_stock:
         pb.upsert("stock_lots", lots, "ล็อตสต็อก")
         pb.upsert("stock_moves", moves, "ยอดยกมา")
+        if pmap:
+            # this branch's earlier quantity (a re-run) comes off the total first
+            prev = {x["product"]: x["qty"] for x in pb.all("branch_stock", "id,product,branch,qty") if x["branch"] == branch_id}
+            net_of = {b["product"]: b["qty"] for b in bstock}
+            reqs = [{"method": "PATCH", "url": f"/api/collections/products/records/{pid}", "body": {"stock_qty": round(old_total[pid] - prev.get(pid, 0) + net_of.get(pid, 0), 4)}}
+                    for pid in set(pmap.values()) if pid in net_of or pid in prev]
+            for i in range(0, len(reqs), 200):
+                if not pb.dry:
+                    r = pb.s.post(f"{pb.url}/api/batch", json={"requests": reqs[i : i + 200]})
+                    if r.status_code != 200:
+                        sys.exit(f"ปรับสต็อกรวมไม่สำเร็จ: {r.text[:2000]}")
         pb.upsert("branch_stock", bstock, "สต็อกสาขา")
 
     # ---------- Set Reorder Point (ProductAlert) of the imported branch ----------
@@ -413,11 +499,10 @@ def main():
             "product_alerts",
             [
                 {
-                    "id": rid("pa", x["PN"]), "product": rid("pn", x["PN"]), "branch": branch_id, "alert_qty": max(0, f(x["NumAlert"])), "must_have_qty": max(0, f(x["NumMustHave"])),
+                    "id": rid("pa", x["PN"]), "product": P(x["PN"]), "branch": branch_id, "alert_qty": max(0, f(x["NumAlert"])), "must_have_qty": max(0, f(x["NumMustHave"])),
                     "cancelled": x["Status"] is not None, **audit(x),
                 }
-                for x in alerts
-                if x["PN"] in pn_ids
+                for x in {P(x["PN"]): x for x in alerts if x["PN"] in pn_ids}.values()
             ],
             "จุดสั่งซื้อ",
         )
@@ -471,7 +556,7 @@ def main():
         factor = f(d["NumSPerLUnit"]) or 1
         item_recs.append({
             "id": rid("si", i + 1), "sale": rid("sa", d["SellNumber"]), "line": d["Item"] or i + 1, "kind": "product" if is_p else "text",
-            "product": rid("pn", pn) if is_p else "", "name": (pn_name.get(pn) if is_p else "") or s(d["LineText"]) or "-", "unit": s(d["LUnit"]) or (pn_unit.get(pn, "") if is_p else ""),
+            "product": P(pn) if is_p else "", "name": (pn_name.get(pn) if is_p else "") or s(d["LineText"]) or "-", "unit": s(d["LUnit"]) or (pn_unit.get(pn, "") if is_p else ""),
             "factor": factor, "qty": f(d["Number"]), "base_qty": round(f(d["Number"]) * factor, 4) if is_p else 0, "price_before_disc": f(d["PriceBD"]),
             "disc_pct": f(d["DiscountP"]), "disc_amt": f(d["DiscountCash"]), "price": f(d["Price"]), "amount": f(d["SumPrice"]), "vat": d["VatStatus"] != 0,
             "cost": cost, "note": s(d["Comment"]),
@@ -500,7 +585,7 @@ def main():
         "purchase_items",
         [
             {
-                "id": rid("bi", i + 1), "purchase": rid("bu", d["BuyNumber"]), "line": d["Item"] or i + 1, "product": rid("pn", d["PN"]), "name": pn_name.get(d["PN"]) or s(d["LineText"]),
+                "id": rid("bi", i + 1), "purchase": rid("bu", d["BuyNumber"]), "line": d["Item"] or i + 1, "product": P(d["PN"]), "name": pn_name.get(d["PN"]) or s(d["LineText"]),
                 "unit": s(d["LUnit"]), "factor": f(d["NumSPerLUnit"]) or 1, "qty": f(d["Number"]), "base_qty": round(f(d["Number"]) * (f(d["NumSPerLUnit"]) or 1), 4),
                 "price_before_disc": f(d["PriceBD"]), "disc_pct": f(d["DiscountP"]), "disc_amt": f(d["DiscountCash"]), "price": f(d["Price"]), "amount": f(d["SumPrice"]),
                 "unit_cost": round(f(d["Price"]) / (f(d["NumSPerLUnit"]) or 1), 4),

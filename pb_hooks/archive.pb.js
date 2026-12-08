@@ -44,6 +44,24 @@ onBootstrap((e) => {
       run("DELETE FROM " + t + " WHERE (created < {:s} OR created >= {:e}) AND NOT (" + (t === "stock_moves" ? "type = 'opening' AND created < {:s}" : "0") + ")");
     }
     run("DELETE FROM shifts WHERE opened_at < {:s} OR opened_at >= {:e}");
+    // staff log in to an old year with their current user name and password:
+    // start-archive.bat passes the working database (AMNATPOS_MAIN_DB) and its users are copied in
+    const main = $os.getenv("AMNATPOS_MAIN_DB");
+    if (main) {
+      try {
+        $os.stat(main);
+        const db = $app.db();
+        const out = arrayOf(new DynamicModel({ name: "" }));
+        db.newQuery("SELECT name FROM pragma_table_info('users')").all(out);
+        const cols = out.map((c) => "[" + c.name + "]").join(",");
+        // one statement list, so ATTACH and the copy run on the same pooled connection
+        const path = "'" + main.replace(/'/g, "''") + "'";
+        db.newQuery("ATTACH DATABASE " + path + " AS m; INSERT OR REPLACE INTO main.users (" + cols + ") SELECT " + cols + " FROM m.users; DETACH DATABASE m;").execute();
+        console.log("archive: staff accounts copied from " + main);
+      } catch (err) {
+        console.log("archive: could not copy staff accounts", err);
+      }
+    }
     console.log("AmnatPOS archive " + year + " ready (read only)");
    } catch (err) {
     console.log("archive trim skipped (new database?)", err);
