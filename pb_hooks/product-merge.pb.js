@@ -148,11 +148,11 @@ routerAdd(
         .bind(params)
         .all(rows);
       rows.forEach((r) => (out[r.product] = { n: r.n, b: "" }));
-      // which branches hold the product (branch codes), so a branch 1 and a branch 2 record can be told apart
+      // which branches hold the product (branch ids), so a branch 1 and a branch 2 record can be told apart
       const br = arrayOf(new DynamicModel({ product: "", codes: "" }));
       $app
         .db()
-        .newQuery(`SELECT s.product AS product, GROUP_CONCAT(DISTINCT b.code) AS codes FROM branch_stock s JOIN branches b ON b.id = s.branch WHERE s.product IN (${chunk.map((_, k) => "{:c" + k + "}").join(",")}) GROUP BY s.product`)
+        .newQuery(`SELECT s.product AS product, GROUP_CONCAT(DISTINCT s.branch) AS codes FROM branch_stock s WHERE s.product IN (${chunk.map((_, k) => "{:c" + k + "}").join(",")}) GROUP BY s.product`)
         .bind(params)
         .all(br);
       br.forEach((r) => (out[r.product] = { n: out[r.product] ? out[r.product].n : 0, b: r.codes || "" }));

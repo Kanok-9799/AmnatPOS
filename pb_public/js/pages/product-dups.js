@@ -3,6 +3,7 @@
 // differs from the main one is never ticked (the server refuses it: its stock would not add up).
 import { api, col } from "../api.js";
 import { $, $$, esc, fm, dialog, toast, confirmBox } from "../ui.js";
+import { branches, myBranch } from "../branch.js";
 
 const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
 const CRIT = [
@@ -34,27 +35,28 @@ export async function productDuplicateWindow({ brandName, groupName, onDone }) {
   const crit = { code: false, barcode: false, name: true, brand: true };
   let groups = [];
   let counts = new Map();
+  // the main branch (สาขาหลัก): in each group the product held by this branch is the main one by default, so the
+  // others (a branch 2 copy of the same product) are merged into it and its prices stay. Starts on the working branch.
+  const brList = await branches();
+  let mainBr = (await myBranch())?.id || "";
+  const brIds = (p) => (counts.get(p.id)?.b || "").split(",").filter(Boolean);
+  const brText = (p) => brIds(p).map((id) => { const b = brList.find((x) => x.id === id); return b ? b.code || b.name : "?"; }).join(",");
+  const inMain = (p) => brIds(p).includes(mainBr);
+  const order = () => groups.forEach((g) => g.sort((a, b) => inMain(b) - inMain(a) || b.active - a.active || String(b.updated).localeCompare(String(a.updated))));
   const load = async () => {
     groups = await findProductDuplicates(crit);
     counts = new Map(Object.entries(await api("/pos/products/sale-counts", { method: "POST", body: { ids: groups.flat().map((p) => p.id) } })));
+    order();
   };
   await load();
-  const brOf = (p) => counts.get(p.id)?.b || "";
-  // a product held only by branches the main one is not in (a branch 1 record and a branch 2 record) is not ticked by
-  // default: prices may differ per branch. One held by the same branches as the main one is ticked.
-  const otherBranch = (main, p) => {
-    const m = new Set(brOf(main).split(",").filter(Boolean));
-    const o = brOf(p).split(",").filter(Boolean);
-    return !!(m.size && o.length && o.some((b) => !m.has(b)));
-  };
   const row = (g, gi, p, i) => {
     const bad = i > 0 && p.unit.trim() !== g[0].unit.trim();
-    const other = i > 0 && otherBranch(g[0], p);
+    const other = !inMain(p);
     return `<tr class="${p.active ? "" : "void"}"><td class="c"><input type="radio" name="pk${gi}" value="${p.id}" ${i === 0 ? "checked" : ""}></td>
-      <td class="c"><input type="checkbox" value="${p.id}" ${i === 0 ? "disabled" : bad || other ? "" : "checked"}></td>
+      <td class="c"><input type="checkbox" value="${p.id}" ${i === 0 ? "disabled" : bad ? "" : "checked"}></td>
       <td class="n">${p.legacy_pn || ""}</td><td>${esc(p.code)}</td><td>${esc(p.barcode)}</td><td>${esc(p.name)}</td>
       <td class="unit ${bad ? "bad" : ""}">${esc(p.unit)}${bad ? " ≠" : ""}</td><td>${esc(brandName.get(p.brand) || "")}</td><td>${esc(groupName.get(p.group) || "")}</td>
-      <td class="br ${other ? "bad" : ""}">${esc(brOf(p))}</td><td class="n">${fm(p.stock_qty)}</td><td class="n">${fm(p.price1)}</td><td class="n">${counts.get(p.id)?.n || 0}</td><td>${when(p.updated)}</td></tr>`;
+      <td class="br ${other ? "bad" : ""}">${esc(brText(p))}</td><td class="n">${fm(p.stock_qty)}</td><td class="n">${fm(p.price1)}</td><td class="n">${counts.get(p.id)?.n || 0}</td><td>${when(p.updated)}</td></tr>`;
   };
   const paint = (dlg) => {
     const on = CRIT.filter(([k]) => crit[k]);
@@ -62,9 +64,9 @@ export async function productDuplicateWindow({ brandName, groupName, onDone }) {
       ? groups
           .map(
             (g, gi) => `<fieldset class="dupg" data-g="${gi}"><legend>กลุ่มที่ ${gi + 1} · ${esc(g[0].name)}</legend>
-          <table><thead><tr><th>หลัก</th><th>รวม</th><th>ID</th><th>รหัสสินค้า</th><th>Barcode หลัก</th><th>ชื่อสินค้า</th><th>หน่วย</th><th>ยี่ห้อ</th><th>กลุ่ม</th><th title="รหัสสาขาที่มีสต็อกสินค้านี้">สาขา</th><th class="n">Stock</th><th class="n">ราคาขาย 1</th><th class="n">ขายแล้ว (บรรทัด)</th><th>Update Time</th></tr></thead>
+          <table><thead><tr><th>หลัก</th><th>รวม</th><th>ID</th><th>รหัสสินค้า</th><th>Barcode หลัก</th><th>ชื่อสินค้า</th><th>หน่วย</th><th>ยี่ห้อ</th><th>กลุ่ม</th><th title="รหัสสาขาที่มีสต็อกสินค้านี้">รหัสสาขา</th><th class="n">Stock</th><th class="n">ราคาขาย 1</th><th class="n">ขายแล้ว (บรรทัด)</th><th>Update Time</th></tr></thead>
           <tbody>${g.map((p, i) => row(g, gi, p, i)).join("")}</tbody></table>
-          <div class="row"><span class="mut">ข้อมูลหลักตั้งเป็นรายการที่แก้ไขล่าสุดไว้ให้ เปลี่ยนได้ · หน่วยไม่ตรงกับหลัก (≠) รวมไม่ได้ · คนละสาขากับหลัก (สาขาสีแดง) ไม่ได้ติ๊กไว้ให้</span><button type="button" class="p" data-merge="${gi}">รวมกลุ่มนี้</button></div></fieldset>`
+          <div class="row"><span class="mut">ข้อมูลหลักตั้งเป็นสินค้าของสาขาหลักไว้ให้ เปลี่ยนได้ · หน่วยไม่ตรงกับหลัก (≠) รวมไม่ได้ · สาขาสีแดง = ไม่มีในสาขาหลัก</span><button type="button" class="p" data-merge="${gi}">รวมกลุ่มนี้</button></div></fieldset>`
           )
           .join("")
       : `<p>${!on.length ? "ติ๊กเงื่อนไขอย่างน้อย 1 ข้อ" : on.length === 1 && on[0][0] === "brand" ? "ยี่ห้ออย่างเดียวไม่ใช่สินค้าซ้ำ ติ๊กเงื่อนไขอื่นด้วย" : "ไม่พบสินค้าที่ซ้ำกันตามเงื่อนไขที่ติ๊ก"}</p>`;
@@ -81,7 +83,7 @@ export async function productDuplicateWindow({ brandName, groupName, onDone }) {
     const total = plan.reduce((a, p) => a + p.merge.length, 0);
     if (!total) return toast('ไม่มีรายการที่ติ๊ก "รวม"', "err");
     const what = CRIT.filter(([k]) => crit[k]).map(([, l]) => l.replace(/^\d\. /, "")).join(" + ");
-    if (!(await confirmBox(`รวมสินค้าทั้งหมด ${plan.length} กลุ่ม ${total} รายการ (ตรงกัน: ${what})?\nบิล การซื้อ และสต็อกทุกสาขาจะย้ายไปรวมที่สินค้าหลัก สินค้าที่รวมจะถูกยกเลิก (ไม่ลบ) และบาร์โค้ดเดิมยังสแกนได้`, "รวมทั้งหมด"))) return;
+    if (!(await confirmBox(`รวมสินค้าทั้งหมด ${plan.length} กลุ่ม ${total} รายการ (ตรงกัน: ${what} · สาขาหลัก: ${brList.find((b) => b.id === mainBr)?.name || "-"})?\nบิล การซื้อ และสต็อกทุกสาขาจะย้ายไปรวมที่สินค้าหลัก สินค้าที่รวมจะถูกยกเลิก (ไม่ลบ) และบาร์โค้ดเดิมยังสแกนได้`, "รวมทั้งหมด"))) return;
     const btn = $("#pdupall", dlg);
     btn.disabled = true;
     let done = 0, failed = 0;
@@ -107,6 +109,7 @@ export async function productDuplicateWindow({ brandName, groupName, onDone }) {
     wide: true,
     body: `<div class="dupcrit">ถือว่าซ้ำเมื่อตรงกันทุกข้อที่ติ๊ก:
         ${CRIT.map(([k, l]) => `<label><input type="checkbox" data-crit="${k}" ${crit[k] ? "checked" : ""}> ${l}</label>`).join("")}
+        <label>สาขาหลัก <select id="pdupbr">${brList.map((b) => `<option value="${b.id}" ${b.id === mainBr ? "selected" : ""}>${esc(b.name)}${b.code ? ` (${esc(b.code)})` : ""}</option>`).join("")}</select></label>
         <span class="mut">พบ <b class="dupcount"></b></span>
         <button type="button" id="pdupall" class="p">รวมทั้งหมด</button></div>
       <p class="mut">ช่องว่างไม่นับว่าตรงกัน (ยกเว้นยี่ห้อ: ไม่ระบุยี่ห้อทั้งคู่นับว่าตรง) · รวมแล้ว บิลขาย การซื้อ ความเคลื่อนไหวสต็อก หน่วยและบาร์โค้ด ย้ายไปที่สินค้าหลัก สต็อกแต่ละสาขาบวกรวมกัน สินค้าที่รวมจะถูกยกเลิก (ไม่ลบ) บาร์โค้ดเดิมกลายเป็นบาร์โค้ดเพิ่มของสินค้าหลัก · "รวมทั้งหมด" รวมทุกกลุ่มตามที่ติ๊ก "หลัก" และ "รวม" ไว้บนจอ</p>
@@ -127,6 +130,11 @@ export async function productDuplicateWindow({ brandName, groupName, onDone }) {
           $$("[data-crit]", dlg).forEach((x) => (x.disabled = false));
           return paint(dlg);
         }
+        if (e.target.id === "pdupbr") {
+          mainBr = e.target.value;
+          order();
+          return paint(dlg);
+        }
         if (!e.target.matches("input[type=radio]")) return;
         const fs = e.target.closest("fieldset");
         const g = groups[+fs.dataset.g];
@@ -136,10 +144,8 @@ export async function productDuplicateWindow({ brandName, groupName, onDone }) {
           const p = g.find((m) => m.id === cb.value);
           const isMain = p === main;
           const bad = !isMain && p.unit.trim() !== main.unit.trim();
-          const other = !isMain && otherBranch(main, p);
-          if (cb.disabled && !isMain) cb.checked = !bad && !other; // the old main one joins the merge
+          if (cb.disabled && !isMain) cb.checked = !bad; // the old main one joins the merge
           if (isMain || bad) cb.checked = false;
-          $(".br", tr).classList.toggle("bad", other);
           cb.disabled = isMain;
           const u = $(".unit", tr);
           u.classList.toggle("bad", bad);
