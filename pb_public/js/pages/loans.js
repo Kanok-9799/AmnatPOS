@@ -16,7 +16,7 @@ export async function render(app) {
   }
   app.innerHTML = `<h2>ยืมสินค้าข้ามร้าน/สาขา</h2><div class="toolbar">
     ${select("สถานะ", "st", [["open", "ค้างคืน"], ["closed", "ปิดแล้ว"], ["", "ทั้งหมด"]], "open", 'id="st"')}
-    ${await branchSelect("ร้าน/สาขา (ให้ยืมหรือยืม)", "b", auth.isManager ? "" : mine?.id, { withAll: true, any: true, attrs: 'id="br"' })}
+    ${await branchSelect("ร้าน/สาขา (ให้ยืมหรือยืม)", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' })}
     <span class="grow"></span><button id="new" class="p auto">+ ให้ยืมสินค้า</button></div>
     <p class="mut">ให้ยืม = ย้ายของจากร้านเราไปอีกร้าน (ตัดสต็อกร้านเรา เพิ่มสต็อกร้านที่ยืม) เมื่อคืนของ ร้านที่ยืมกด "คืนของ" ส่วนที่ไม่คืน ผู้จัดการ "ปิดยอด" พร้อมหมายเหตุ เช่น เลขที่บิลที่ออกให้</p>
     <div id="list"></div>`;

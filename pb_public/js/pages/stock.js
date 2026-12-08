@@ -17,7 +17,7 @@ export async function render(app) {
   const mine = await myBranch();
   app.innerHTML = `<h2>คลังสินค้า</h2><div class="toolbar">
     <label class="grow">ค้นหา<input id="qq" placeholder="ชื่อ รหัส หรือบาร์โค้ด"></label>
-    ${await branchSelect("สาขา", "b", mgr ? "" : mine?.id, { withAll: true, any: true, attrs: 'id="br"' })}
+    ${await branchSelect("สาขา", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' })}
     ${select("แสดง", "f", [["", "ทั้งหมด"], ["low", "ต่ำกว่าจุดสั่งซื้อ"], ["neg", "ติดลบ"], ["has", "มีของ"]], "", 'id="flt"')}
     <button id="gotr" class="auto">โอนสินค้าระหว่างสาขา</button></div>
     <p class="mut">${mgr ? "คลิกสินค้าเพื่อปรับปรุงจำนวน / ตรวจนับ หรือดูความเคลื่อนไหว" : "ดูได้ทุกสาขา ขายและโอนออกได้จากสาขาของตัวเอง"}</p><div id="list"></div>`;

@@ -3,6 +3,7 @@
 // buttons, then Unit Detail (รายการหน่วย) of the selected product with its own buttons.
 // Keys like SabuySoft: 1-4 unit buttons, 6/7 add/delete join barcode (when not typing in a field).
 import { auth, col, q } from "../api.js";
+import { myBranch, stockByBranch } from "../branch.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
 
 const NUMS = [2, 3, 4, 5];
@@ -21,6 +22,10 @@ export async function render(app) {
     col("units").all({ sort: "name" }),
     col("suppliers").all({ sort: "name", fields: "id,name" }),
   ]);
+  // Stock column: the branch the person works in (own branch, or File > เปลี่ยนสาขา), not all branches mixed
+  const stockBranch = await myBranch();
+  let bq = {};
+  const qtyOf = (p) => (stockBranch ? bq[p.id]?.[stockBranch.id] || 0 : p.stock_qty);
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
   const brandName = new Map(brands.map((b) => [b.id, b.name]));
   const opt = (list, none) => [["", none], ...list.map((x) => [x.id, x.name])];
@@ -97,7 +102,7 @@ export async function render(app) {
     $("#pgrid").innerHTML = `<table><thead><tr>${heads.map((h) => (h[0] === "#" ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`)).join("")}</tr></thead><tbody>${items
       .map(
         (p, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${p.active ? "" : "void"}"><td class="n">${p.legacy_pn || ""}</td><td>${esc(p.code)}</td><td>${esc(p.barcode)}</td><td class="nm">${esc(p.name)}</td><td>${esc(p.unit)}</td>
-        <td class="n">${fm(p.stock_qty)}</td><td class="n">${fm(p.price1)}</td><td class="n">${fm(p.price2)}</td><td class="n">${fm(p.price3)}</td>
+        <td class="n">${fm(qtyOf(p))}</td><td class="n">${fm(p.price1)}</td><td class="n">${fm(p.price2)}</td><td class="n">${fm(p.price3)}</td>
         <td>${esc(groupName.get(p.group) || "")}</td><td>${esc(brandName.get(p.brand) || "")}</td><td class="n">${fm(p.price4)}</td><td class="n">${fm(p.price5)}</td>
         <td class="n">${fm(p.min_price)}</td><td class="n">${fm(p.std_cost)}</td>${NUMS.map((n) => `<td class="n">${fm(p["num_price" + n])}</td>`).join("")}<td>${esc(p.location || "")}</td>
         ${showCost() ? `<td class="n">${fm(p.last_buy_cost, 4)}</td>` : ""}</tr>`
@@ -118,12 +123,14 @@ export async function render(app) {
     if (!limit) {
       items = await col("products").all(lastQuery);
       total = items.length;
+      bq = await stockByBranch(items.map((p) => p.id));
       page = pages = 1;
     } else {
       page = Math.max(1, Math.min(n, pages || 1));
       const r = await col("products").list({ ...lastQuery, page, perPage: limit });
       items = r.items;
       total = r.totalItems;
+      bq = await stockByBranch(items.map((p) => p.id));
       pages = Math.max(1, r.totalPages);
     }
     sel = items.length ? 0 : -1;
@@ -166,7 +173,7 @@ export async function render(app) {
     jsel = joins.length ? 0 : -1;
     paintUnits();
     paintJoins();
-    $("#pic").innerHTML = p ? `<div class="mut">${esc(p.name)}<br>${esc(p.unit)} · คงเหลือ ${fq(p.stock_qty)}</div>` : "";
+    $("#pic").innerHTML = p ? `<div class="mut">${esc(p.name)}<br>${esc(p.unit)} · คงเหลือ${stockBranch ? " " + esc(stockBranch.name) : ""} ${fq(qtyOf(p))}</div>` : "";
   }
   function selectRow(i) {
     if (i === sel) return;

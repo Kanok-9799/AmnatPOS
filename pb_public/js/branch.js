@@ -46,16 +46,18 @@ export async function myBranch() {
 
 export const branchName = (list, id) => list.find((b) => b.id === id)?.name || "";
 
-// <select> of branches. withAll adds "every branch" with value "".
-// Staff only get their own branch unless any=true.
+// <select> of branches. It always starts on the branch the person works in (their own, or the one picked in
+// File > เปลี่ยนสาขา); never on "every branch". withAll adds "ทุกสาขา" (value "") at the end of the list,
+// only for managers/admins, who must pick it on purpose. Staff only get their own branch unless any=true.
 export async function branchSelect(label, name, value, { withAll = false, any = false, attrs = "" } = {}) {
   const list = await branches();
   const mine = await myBranch();
   const opts = auth.isManager || any ? list : list.filter((b) => b.id === mine?.id);
-  const v = value === undefined ? (withAll && auth.isManager ? "" : mine?.id || "") : value;
-  return `<label>${esc(label)}<select name="${name}" ${attrs}>${withAll && auth.isManager ? `<option value="">ทุกสาขา</option>` : ""}${opts
+  const all = withAll && auth.isManager;
+  const v = value === undefined || (value === "" && !all) ? mine?.id || "" : value;
+  return `<label>${esc(label)}<select name="${name}" ${attrs}>${opts
     .map((b) => `<option value="${b.id}" ${b.id === v ? "selected" : ""}>${esc(b.name)}</option>`)
-    .join("")}</select></label>`;
+    .join("")}${all ? `<option value="" ${v === "" ? "selected" : ""}>ทุกสาขา (รวมทุกสาขา)</option>` : ""}</select></label>`;
 }
 
 // { productId: { branchId: qty } } for the given products
