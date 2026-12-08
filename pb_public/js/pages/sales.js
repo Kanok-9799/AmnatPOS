@@ -54,14 +54,14 @@ export async function render(app) {
 }
 
 export async function showSale(id, reload) {
-  const [s, items] = await Promise.all([col("sales").get(id, { expand: "user,customer" }), col("sale_items").all({ filter: `sale = ${q(id)}`, sort: "line" })]);
+  const [s, items] = await Promise.all([col("sales").get(id, { expand: "user,customer,branch,ordered_from" }), col("sale_items").all({ filter: `sale = ${q(id)}`, sort: "line" })]);
   const mgr = auth.isManager;
   const buttons = [{ label: "ปิด", value: null }, { label: "พิมพ์ใบเสร็จ", value: "receipt" }, { label: "พิมพ์ใบกำกับ A4", value: "invoice" }];
   if (mgr && s.status === "active") buttons.push({ label: "แก้ไขบิล", value: "edit" }, { label: "ยกเลิกบิล", value: "void", cls: "d" });
   const v = await dialog({
     title: `บิล ${s.doc_no}${s.status === "void" ? " (ยกเลิก)" : ""}`,
     wide: true,
-    body: `<div class="g3"><div>วันที่ <b>${thDate(s.date)}</b></div><div>ลูกค้า <b>${esc(s.customer_name)}</b></div><div>พนักงาน <b>${esc(s.expand?.user?.name || "")}</b></div>
+    body: `<div class="g3"><div>วันที่ <b>${thDate(s.date)}</b></div><div>ลูกค้า <b>${esc(s.customer_name)}</b></div><div>พนักงาน <b>${esc(s.expand?.user?.name || "")}</b></div>${s.expand?.branch ? `<div>ร้าน/สาขา <b>${esc(s.expand.branch.name)}</b></div>` : ""}${s.expand?.ordered_from ? `<div>รับออเดอร์จาก <b>${esc(s.expand.ordered_from.name)}</b></div>` : ""}
       <div>ชำระ <b>${esc(label(PAY_METHODS, s.pay_method))}</b></div><div>VAT <b>${esc(label(VAT_TYPES, s.vat_type))}</b></div><div>PO <b>${esc(s.po_no)}</b></div></div>
       ${table(["#", "รายการ", "#จำนวน", "หน่วย", "#ราคา", "#ลด %", "#จำนวนเงิน", ...(mgr ? ["#ทุน"] : [])], items.map((i) => `<tr><td>${i.line}</td><td>${esc(i.name)}${i.note ? ` <small class="mut">${esc(i.note)}</small>` : ""}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price_before_disc)}</td><td class="n">${i.disc_pct ? fq(i.disc_pct) : ""}</td><td class="n">${fm(i.amount)}</td>${mgr ? `<td class="n">${fm(i.cost)}</td>` : ""}</tr>`))}
       <div class="g3"><div>รวม <b>${fm(s.subtotal)}</b></div><div>ส่วนลด <b>${fm(s.discount_amt)}</b></div><div>ก่อน VAT <b>${fm(s.before_vat)}</b></div>

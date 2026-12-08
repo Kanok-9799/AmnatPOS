@@ -128,7 +128,7 @@ def main():
     branch_id = pb.first_id("branches") or rid("bh", branch[0]["BranchNumber"] if branch else 1)
     if branch:
         b = branch[0]
-        pb.upsert("branches", [{"id": branch_id, "legacy_no": b["BranchNumber"], "code": f"{b['BranchNumber']:02d}", "name": s(b["BranchName"]) or s(b["Name"]) or "สำนักงานใหญ่", "rd_branch": s(b["RDBranchName"]), "address": s(b["Address"]), "tel": s(b["Tel"]), "tax_id": s(b["TaxCode"]), "active": True}])
+        pb.upsert("branches", [{"id": branch_id, "legacy_no": b["BranchNumber"], "code": f"{b['BranchNumber']:02d}", "name": s(b["BranchName"]) or s(b["Name"]) or "สำนักงานใหญ่", "rd_branch": s(b["RDBranchName"]), "address": s(b["Address"]), "tel": s(b["Tel"]), "tax_id": s(b["TaxCode"]), "active": True, "vat_registered": True}])
 
     # ---------- master data ----------
     print("ข้อมูลหลัก")

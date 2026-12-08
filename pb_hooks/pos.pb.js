@@ -17,6 +17,7 @@ routerAdd("POST", "/api/pos/setup", (e) => {
     branch.set("code", "01");
     branch.set("name", body.branch_name || "สำนักงานใหญ่");
     branch.set("active", true);
+    branch.set("vat_registered", body.vat_registered !== false);
     tx.save(branch);
 
     const s = new Record(tx.findCollectionByNameOrId("settings"));
@@ -56,7 +57,7 @@ routerAdd(
     let result = null;
     $app.runInTransaction((tx) => {
       const cfg = pos.getSettings(tx);
-      const vatType = ["exclude", "include", "none"].includes(body.vat_type) ? body.vat_type : cfg.defaultVatType;
+      let vatType = ["exclude", "include", "none"].includes(body.vat_type) ? body.vat_type : cfg.defaultVatType;
       let customer = null;
       if (body.customer) customer = tx.findRecordById("customers", body.customer);
       const level = Math.min(5, Math.max(1, parseInt(body.price_level || (customer && customer.getInt("price_level")) || 1)));
@@ -73,7 +74,12 @@ routerAdd(
         tx.save(old);
       }
       // an edited bill stays in its own branch
-      branch = old && old.getString("branch") ? old.getString("branch") : pos.resolveBranch(tx, auth, body.branch);
+      branch = old && old.getString("branch") ? old.getString("branch") : pos.resolveSaleBranch(tx, auth, body.branch);
+      const shop = tx.findRecordById("branches", branch);
+      const vatShop = shop.getBool("vat_registered");
+      if (!vatShop) vatType = "none"; // a shop without VAT registration cannot charge VAT
+      const ownBranch = pos.resolveBranch(tx, auth, "");
+      const orderedFrom = old ? old.getString("ordered_from") : ownBranch !== branch ? ownBranch : "";
 
       // build lines
       const built = [];
@@ -111,7 +117,7 @@ routerAdd(
 
       const totals = pos.billTotals(built, { discount_pct: body.discount_pct, discount_cash: body.discount_cash, charge_pct: body.charge_pct, vat_type: vatType, vat_rate: cfg.vatRate });
 
-      const docType = body.doc_type === "iv" ? "sale_iv" : "sale_abb";
+      const docType = !vatShop ? "sale_cash" : body.doc_type === "iv" ? "sale_iv" : "sale_abb";
       // bill number: automatic, or typed by the user (like the "Auto" box in SabuySoft)
       const manualNo = String(body.doc_no || "").trim().slice(0, 40);
       let docNo;
@@ -133,6 +139,7 @@ routerAdd(
       if (payMethod === "cash" && cashReceived < totals.total) throw new BadRequestError("รับเงินน้อยกว่ายอดรวม");
       sale.load({
         branch,
+        ordered_from: orderedFrom,
         doc_no: docNo,
         doc_type: docType,
         date: old ? old.getString("date") : when,

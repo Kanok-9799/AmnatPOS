@@ -33,7 +33,7 @@ function getSettings(app) {
 }
 
 // ---------- document numbers: e.g. IV691207-001 (Thai year) ----------
-const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", purchase: "RC", adjust: "AJ", transfer: "TR" };
+const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", purchase: "RC", adjust: "AJ", transfer: "TR" };
 
 function nextDocNo(app, docType, branchId, when) {
   const t = new Date((when ? new Date(when).getTime() : Date.now()) + TH_OFFSET_MS);
@@ -98,6 +98,18 @@ function resolveBranch(app, auth, requested) {
   const b = app.findRecordById("branches", id);
   if (b.getBool("active") === false) throw new BadRequestError("สาขา " + b.getString("name") + " ปิดใช้งานอยู่");
   return id;
+}
+
+// Branch a sale is made in. Besides resolveBranch's rules, any user may sell in the name of a
+// VAT-registered shop (its customer wants a tax invoice), when given the right (can_cross_shop): the sale, stock and totals belong to that shop.
+function resolveSaleBranch(app, auth, requested) {
+  const own = resolveBranch(app, auth, "");
+  if (!requested || requested === own || isManager(auth)) return resolveBranch(app, auth, requested);
+  if (!auth.getBool("can_cross_shop")) throw new ForbiddenError("ไม่มีสิทธิ์ส่งออเดอร์ข้ามร้าน (ให้ผู้ดูแลระบบเปิดสิทธิ์ที่หน้าพนักงาน)");
+  const b = app.findRecordById("branches", requested);
+  if (!b.getBool("vat_registered")) throw new ForbiddenError("ขายในนามร้านอื่นได้เฉพาะร้านที่จด VAT");
+  if (b.getBool("active") === false) throw new BadRequestError("สาขา " + b.getString("name") + " ปิดใช้งานอยู่");
+  return b.id;
 }
 
 // ---------- stock (FIFO lots per branch, quantities in the smallest unit) ----------
@@ -289,4 +301,4 @@ function billTotals(lines, opt) {
   return { subtotal, discount_amt: discount, charge_amt: charge, before_vat: beforeVat, vat_amt: vat, total };
 }
 
-module.exports = { r2, r4, num, role, isManager, getSettings, nextDocNo, resolveBranch, branchQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };
+module.exports = { r2, r4, num, role, isManager, getSettings, nextDocNo, resolveBranch, resolveSaleBranch, branchQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };

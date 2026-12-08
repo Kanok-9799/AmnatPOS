@@ -127,3 +127,4 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .inv .hdr { display: flex; justify-content: space-between; gap: 20px; margin-bottom: 8px; }
 .inv .tot td { border: 0; }
 td.sel { background: #eef5ff; }
+.sell .head.other-shop { background: #ffe9b3; outline: 3px solid #e0a000; }

@@ -71,11 +71,14 @@ export async function render(app) {
 
   // the bill's branch: an edited bill keeps its own, a new bill uses the user's branch
   const blist = await branches();
-  const sellBranch = (editing && editing.branch) || (await myBranch())?.id || "";
+  const ownId = (await myBranch())?.id || "";
+  // staff may also sell in the name of a VAT-registered shop (customer wants a tax invoice)
+  const shopChoices = editing ? blist.filter((b) => b.id === editing.branch) : blist.filter((b) => auth.isManager || b.id === ownId || (auth.user?.can_cross_shop && b.vat_registered));
+  let sellBranch = (editing && editing.branch) || (shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId);
 
   app.innerHTML = `<div class="sell">
     <div class="head">
-      ${blist.length > 1 ? `<label>สาขา<input readonly value="${esc(branchName(blist, sellBranch))}"></label>` : ""}
+      ${blist.length > 1 ? `<label>ขายในนามร้าน<select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}${b.vat_registered ? "" : " (ไม่จด VAT)"}</option>`).join("")}</select></label>` : ""}
       <div class="w2"><label>ลูกค้า [F4]</label><div class="row" style="gap:4px"><input id="cust" readonly style="flex:1"><button id="custBtn" class="auto">เลือก</button><button id="custClr" class="auto" title="ลูกค้าเงินสด">×</button></div></div>
       ${select("ภาษี (VAT)", "vat_type", VAT_TYPES, s.vat_type, 'id="vat"')}
       ${select("ระดับราคา", "price_level", [1, 2, 3, 4, 5].map((n) => [n, "ราคาขาย " + n]), s.price_level, 'id="lvl"')}
@@ -357,6 +360,7 @@ export async function render(app) {
         }
         paper.set($("#pp", dlg).value);
         const body = {
+          branch: sellBranch,
           customer: s.customer?.id || "",
           customer_name: s.customer_name,
           vat_type: s.vat_type,
@@ -410,6 +414,9 @@ export async function render(app) {
     $("#dpct").value = s.discount_pct;
     $("#dcash").value = s.discount_cash;
     $("#cpct").value = s.charge_pct;
+    if (!editing) sellBranch = shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId;
+    if ($("#shop")) $("#shop").value = sellBranch;
+    applyShop();
   }
 
   // ---------- events ----------
@@ -450,6 +457,27 @@ export async function render(app) {
   $("#custBtn").addEventListener("click", chooseCustomer);
   $("#custClr").addEventListener("click", () => setCustomer(null));
   $("#vat").addEventListener("change", (e) => { s.vat_type = e.target.value; paintTotals(); });
+  // which shop sells: its stock, VAT registration and bill type
+  let vatForced = false;
+  async function applyShop() {
+    const shop = blist.find((b) => b.id === sellBranch);
+    const noVat = shop && shop.vat_registered === false;
+    if (noVat) { s.vat_type = "none"; $("#vat").value = "none"; vatForced = true; }
+    else if (vatForced) { s.vat_type = settings.default_vat_type || "include"; $("#vat").value = s.vat_type; vatForced = false; }
+    $("#vat").disabled = noVat;
+    $("#doctype").disabled = noVat;
+    $(".sell .head").classList.toggle("other-shop", sellBranch !== ownId);
+    if ($("#shop")) $("#shop").title = sellBranch !== ownId ? "บิลนี้เป็นยอดขายและตัดสต็อกของร้าน " + (shop?.name || "") : "";
+    await Promise.all(s.lines.filter((l) => l.kind === "product").map(async (l) => { l.product.branch_qty = await branchQty(l.product.id, sellBranch); }));
+    paintRows();
+  }
+  $("#shop")?.addEventListener("change", async (e) => {
+    sellBranch = e.target.value;
+    s.branch = sellBranch;
+    saveDraft();
+    await applyShop();
+    if (sellBranch !== ownId) toast("ขายในนามร้าน " + branchName(blist, sellBranch) + ": ตัดสต็อกและนับยอดขายที่ร้านนั้น");
+  });
   $("#lvl").addEventListener("change", (e) => { s.price_level = Number(e.target.value); repriceAll(); });
   $("#credit").addEventListener("change", (e) => { s.credit_days = Number(e.target.value) || 0; saveDraft(); });
   $("#doctype").addEventListener("change", (e) => { s.doc_type = e.target.value; saveDraft(); });
