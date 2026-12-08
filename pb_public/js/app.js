@@ -376,7 +376,9 @@ async function renderLogin() {
     <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
     <p><button class="p big">เข้าสู่ระบบ</button></p>
     <p class="mut">พนักงานใหม่? <a href="#" id="regLink">ลงทะเบียนขอใช้งาน</a> (ผู้ดูแลต้องอนุมัติก่อนจึงเข้าได้)</p>
-    <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div></form>`;
+    <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div>
+    <div class="admin-login"><a class="btn" id="adminBtn" href="/_/" target="_blank" rel="noopener" title="ผู้ดูแลระบบ (superuser) เข้าหน้าจัดการฐานข้อมูล PocketBase แยกจากพนักงาน">Admin</a>
+      <span class="mut">สำหรับผู้ดูแลระบบ (superuser) เท่านั้น</span></div></form>`;
   googleProvider().then((g) => {
     if (!g) return;
     $("#gbox").hidden = false;
