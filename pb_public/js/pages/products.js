@@ -5,6 +5,7 @@
 import { auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
 import { productDuplicateWindow } from "./product-dups.js";
+import { imageUrl, uploadImage, removeImage, imageFrom, pickFiles } from "../product-image.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
 
 const NUMS = [2, 3, 4, 5];
@@ -67,6 +68,7 @@ export async function render(app) {
         <button type="button" id="b_xadd" class="ic"><i class="g">+</i> เพิ่มจาก Excel</button>
         <button type="button" id="b_xedit" class="ic pinkbtn"><i>✎</i> แก้ไขจาก Excel</button>
         <button type="button" id="b_vol" class="violet">Extra Volume</button>
+        ${mgr ? `<button type="button" id="b_pics" class="xbtn" title="AmnatPOS: ตั้งชื่อไฟล์รูปเป็นรหัสสินค้าหรือบาร์โค้ด">ใส่รูปหลายไฟล์</button>` : ""}
         ${mgr ? `<button type="button" id="b_pdup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจสินค้าซ้ำ / รวมสินค้า</button>` : ""}
         <span class="gap"></span>
         <button type="button" id="b_raw" class="lime">Raw Material (กำหนดวัตถุดิบที่ใช้ผลิต)</button>
@@ -175,7 +177,87 @@ export async function render(app) {
     jsel = joins.length ? 0 : -1;
     paintUnits();
     paintJoins();
-    $("#pic").innerHTML = p ? `<div class="mut">${esc(p.name)}<br>${esc(p.unit)} · คงเหลือ${stockBranch ? " " + esc(stockBranch.name) : ""} ${fq(qtyOf(p))}</div>` : "";
+    paintPic();
+  }
+  // ---------- picture: drop or paste (Ctrl+V) onto the box, double click to choose a file or take a photo ----------
+  function paintPic() {
+    const p = cur();
+    const img = imageUrl(p);
+    $("#pic").innerHTML = p
+      ? `${img ? `<img src="${img}" alt="">` : `<div class="noimg">${mgr ? "ยังไม่มีรูป<br>ลากรูปมาวาง, กด Ctrl+V<br>หรือดับเบิลคลิกเพื่อเลือกรูป / ถ่ายรูป" : "ยังไม่มีรูป"}</div>`}
+        ${img && mgr ? `<button type="button" class="picdel" title="ลบรูป">✕</button>` : ""}
+        <div class="mut">${esc(p.name)}<br>${esc(p.unit)} · คงเหลือ${stockBranch ? " " + esc(stockBranch.name) : ""} ${fq(qtyOf(p))}</div>`
+      : "";
+  }
+  async function setPic(file) {
+    const p = cur();
+    if (!p || !file) return;
+    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    try {
+      $("#pic").classList.add("busy");
+      const r = await uploadImage(p.id, file);
+      p.image = r.image;
+      paintPic();
+      toast("บันทึกรูปแล้ว");
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      $("#pic").classList.remove("busy");
+    }
+  }
+  const pic = $("#pic");
+  pic.addEventListener("dragover", (e) => { if (cur() && mgr) { e.preventDefault(); pic.classList.add("drop"); } });
+  pic.addEventListener("dragleave", () => pic.classList.remove("drop"));
+  pic.addEventListener("drop", (e) => { e.preventDefault(); pic.classList.remove("drop"); setPic(imageFrom(e.dataTransfer)); });
+  pic.addEventListener("dblclick", async () => { if (cur() && mgr) setPic((await pickFiles())[0]); });
+  pic.addEventListener("click", async (e) => {
+    if (!e.target.closest(".picdel")) return;
+    const p = cur();
+    if (!(await confirmBox(`ลบรูปของ "${p.name}"?`, "ลบรูป"))) return;
+    try {
+      await removeImage(p.id);
+      p.image = "";
+      paintPic();
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
+  const onPaste = (e) => {
+    if (document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+    const f = imageFrom(e.clipboardData);
+    if (f && cur()) { e.preventDefault(); setPic(f); }
+  };
+  document.addEventListener("paste", onPaste);
+  // many pictures at once: each file is named by the product code or barcode (8858831407527.jpg)
+  async function bulkPics() {
+    const files = await pickFiles(true);
+    if (!files.length) return;
+    let ok = 0;
+    const miss = [];
+    const btn = $("#b_pics");
+    for (const [i, f] of files.entries()) {
+      btn.textContent = `กำลังใส่รูป ${i + 1}/${files.length}`;
+      const key = f.name.replace(/\.[^.]+$/, "").trim();
+      try {
+        let p = await col("products").first(`merged_into = "" && (code = ${q(key)} || barcode = ${q(key)})`, { fields: "id" });
+        if (!p) {
+          const j = (await col("join_barcodes").first(`barcode = ${q(key)}`)) || (await col("product_units").first(`barcode = ${q(key)}`));
+          p = j ? { id: j.product } : null;
+        }
+        if (!p) { miss.push(f.name); continue; }
+        await uploadImage(p.id, f);
+        ok++;
+      } catch (err) {
+        miss.push(`${f.name} (${err.message})`);
+      }
+    }
+    btn.textContent = "ใส่รูปหลายไฟล์";
+    await dialog({
+      title: "ใส่รูปหลายไฟล์",
+      body: `<p>ใส่รูปแล้ว <b>${ok}</b> จาก ${files.length} ไฟล์</p>${miss.length ? `<p class="mut">ไม่พบสินค้าที่รหัสหรือบาร์โค้ดตรงกับชื่อไฟล์ ${miss.length} ไฟล์:</p><div style="max-height:240px;overflow:auto;font-size:13px">${miss.map(esc).join("<br>")}</div>` : ""}`,
+      buttons: [{ label: "ตกลง", cls: "p", value: true }],
+    });
+    if (items.length) await search();
   }
   function selectRow(i) {
     if (i === sel) return;
@@ -342,7 +424,11 @@ export async function render(app) {
   paintUnits();
   paintJoins();
   $("#f_name").focus();
-  return () => document.removeEventListener("keydown", onKey);
+  $("#b_pics")?.addEventListener("click", () => bulkPics().catch((e) => toast(e.message, "err")));
+  return () => {
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("paste", onPaste);
+  };
 }
 
 // the product's own fields (its extra units are edited in Unit Detail)

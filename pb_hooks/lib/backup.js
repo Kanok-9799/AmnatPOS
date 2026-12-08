@@ -30,7 +30,41 @@ function backupNow(force) {
       $os.remove(`${dir}/${n}`);
     } catch (e) {}
   }
+  try {
+    syncImages(dir);
+  } catch (e) {
+    console.log("image backup failed:", e);
+  }
   return file;
+}
+
+// Product pictures live in pb_data/storage, not in the database file: copy the ones not copied yet to
+// <backup folder>/images/<product id>/<file> (thumbnails are left out: PocketBase makes them again).
+function syncImages(dir) {
+  const colId = $app.findCollectionByNameOrId("products").id;
+  const src = `${$app.dataDir()}/storage/${colId}`;
+  let recs = [];
+  try {
+    recs = $os.readDir(src);
+  } catch (e) {
+    return 0;
+  }
+  let n = 0;
+  for (const r of recs) {
+    if (!r.isDir()) continue;
+    for (const f of $os.readDir(`${src}/${r.name()}`)) {
+      if (f.isDir()) continue;
+      const to = `${dir}/images/${r.name()}/${f.name()}`;
+      try {
+        $os.stat(to);
+        continue;
+      } catch (e) {}
+      $os.mkdirAll(`${dir}/images/${r.name()}`, 0o755);
+      $os.writeFile(to, $os.readFile(`${src}/${r.name()}/${f.name()}`), 0o644);
+      n++;
+    }
+  }
+  return n;
 }
 
 // Before an update: back up only when the database changed since the newest backup.

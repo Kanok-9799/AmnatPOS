@@ -409,3 +409,9 @@ td.sel { background: #eef5ff; }
 .dupcrit .mut { white-space: nowrap; }
 .dupg td.why { font-size: 12px; color: #2e7d32; max-width: 110px; }
 .dupg td.unit.bad, .dupg td.br.bad { color: #c62828; font-weight: 600; }
+.prod .pic { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.prod .pic img { max-width: 100%; max-height: 210px; object-fit: contain; background: #fff; }
+.prod .pic .noimg { color: #999; font-size: 12px; padding: 18px 4px; border: 1px dashed #c9b48e; width: 100%; }
+.prod .pic.drop { outline: 3px dashed #1f6fd1; background: #e3f0ff; }
+.prod .pic.busy { opacity: .5; }
+.prod .pic .picdel { position: absolute; top: 4px; right: 4px; background: #c62828; color: #fff; border: 0; border-radius: 3px; padding: 0 6px; cursor: pointer; }
