@@ -4,6 +4,7 @@
 // Keys like SabuySoft: 1-4 unit buttons, 6/7 add/delete join barcode (when not typing in a field).
 import { auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
+import { productDuplicateWindow } from "./product-dups.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
 
 const NUMS = [2, 3, 4, 5];
@@ -66,6 +67,7 @@ export async function render(app) {
         <button type="button" id="b_xadd" class="ic"><i class="g">+</i> เพิ่มจาก Excel</button>
         <button type="button" id="b_xedit" class="ic pinkbtn"><i>✎</i> แก้ไขจาก Excel</button>
         <button type="button" id="b_vol" class="violet">Extra Volume</button>
+        ${mgr ? `<button type="button" id="b_pdup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจสินค้าซ้ำ / รวมสินค้า</button>` : ""}
         <span class="gap"></span>
         <button type="button" id="b_raw" class="lime">Raw Material (กำหนดวัตถุดิบที่ใช้ผลิต)</button>
       </div>
@@ -297,6 +299,13 @@ export async function render(app) {
     await search();
   });
   $("#b_search").addEventListener("click", () => search().catch((e) => toast(e.message, "err")));
+  $("#b_pdup")?.addEventListener("click", async () => {
+    try {
+      await productDuplicateWindow({ brandName, groupName, onDone: () => (items.length ? search() : null) });
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  });
   $("#b_jadd").addEventListener("click", () => (mgr ? addJoin() : toast("เฉพาะผู้จัดการ", "err")));
   $("#b_jdel").addEventListener("click", () => (mgr ? delJoin() : toast("เฉพาะผู้จัดการ", "err")));
   $("#b_uadd").addEventListener("click", () => editUnit(null));
