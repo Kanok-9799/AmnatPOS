@@ -1,6 +1,6 @@
 import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finishGoogleLogin } from "./api.js";
-import { $, $$, esc, toast } from "./ui.js";
-import { myBranch } from "./branch.js";
+import { $, $$, esc, toast, dialog } from "./ui.js";
+import { branches, homeBranch, workBranch, setWorkBranch, switchableBranches } from "./branch.js";
 
 // Menu bar copied item for item from SabuySoft (File, Data, Buy, Stock, Sell, Money, Report, Windows, Help)
 // so staff find everything where it used to be and nothing is forgotten when screens are reworked later.
@@ -12,6 +12,7 @@ const MENU = [
     S("Smart Menu (เมนูแบบใช้งานง่าย)", 3, { k: "F12" }),
     "-",
     { t: "LOG OFF", act: "logout" },
+    { t: "เปลี่ยนสาขา", act: "branch", x: true, br: true },
     "-",
     { t: "Backup Database (สำรอง ฐานข้อมูล)", h: "#/backup", m: true },
     "-",
@@ -203,7 +204,7 @@ function renderSoon(app) {
 const menuHref = (i) => (i.h ? i.h : i.soon !== undefined ? `#/soon?t=${encodeURIComponent(i.t)}&p=${i.soon}` : "");
 function menuItems(items, mgr) {
   return items
-    .filter((i) => i === "-" || !i.m || mgr)
+    .filter((i) => i === "-" || ((!i.m || mgr) && (!i.br || canSwitch)))
     .map((i) => {
       if (i === "-") return "<hr>";
       if (i.off) return `<span class="off">${esc(i.t)}</span>`;
@@ -211,7 +212,7 @@ function menuItems(items, mgr) {
         const inner = menuItems(i.sub, mgr);
         return `<div class="sub"><a ${!inner && menuHref(i) ? `href="${menuHref(i)}"` : ""}>${esc(i.t)}<b class="arr">▸</b></a>${inner ? `<div class="dd2">${inner}</div>` : ""}</div>`;
       }
-      if (i.act) return `<a href="#" data-act="${i.act}">${esc(i.t)}</a>`;
+      if (i.act) return `<a href="#" data-act="${i.act}" class="${i.x ? "x" : ""}">${esc(i.t)}</a>`;
       return `<a href="${menuHref(i)}" class="${i.x ? "x" : ""}">${esc(i.t)}${i.k ? `<kbd>${i.k}</kbd>` : ""}</a>`;
     })
     .join("");
@@ -231,8 +232,10 @@ function paintWindowTitle() {
   if (cur) cur.textContent = `1. ${name || "หน้าปัจจุบัน"}`;
   document.title = name ? `AmnatPOS - [${name}]` : "AmnatPOS";
 }
-function buildMenu() {
+let canSwitch = false;
+async function buildMenu() {
   const mgr = auth.isManager;
+  canSwitch = (await branches().catch(() => [])).length > 1 && (mgr || !!auth.user?.can_cross_shop);
   $("#menu").innerHTML = MENU.filter((g) => !g.m || mgr)
     .map((g) => `<div class="mi"><button type="button">${esc(g.t)}</button><div class="dd">${menuItems(g.items, mgr)}</div></div>`)
     .join("");
@@ -258,6 +261,7 @@ function buildMenu() {
       e.preventDefault();
       const act = a.dataset.act;
       if (act === "logout") logout();
+      if (act === "branch") pickBranch();
       if (act === "current") return;
       if (act === "about") toast("AmnatPOS ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด");
     })
@@ -266,7 +270,39 @@ function buildMenu() {
   // title line like SabuySoft's window title: (Welcome name) branch - [page]
   const role = { admin: "ผู้ดูแล", manager: "ผู้จัดการ", cashier: "พนักงานขาย" }[auth.user?.role] || "";
   $("#who").textContent = `(Welcome ${auth.user?.name || auth.user?.email}${role ? " · " + role : ""})`;
-  myBranch().then((b) => { if (b) $("#who").textContent += ` ${b.name}`; }).catch(() => {});
+  whoBase = "";
+  paintBranch();
+}
+// title line ends with the branch being worked in (File > เปลี่ยนสาขา)
+let whoBase = "";
+async function paintBranch() {
+  if (!whoBase) whoBase = $("#who").textContent;
+  try {
+    const [w, home] = await Promise.all([workBranch(), homeBranch()]);
+    $("#who").textContent = whoBase + (w ? ` ${w.name}` : "");
+    $("#who").classList.toggle("away", !!(w && home && w.id !== home.id));
+  } catch {}
+}
+// File > เปลี่ยนสาขา: managers/owners (and staff allowed to sell in a VAT shop's name) pick the branch to work in.
+// The sell page and the default branch of reports, stock and reorder follow it.
+async function pickBranch() {
+  const [list, w, home] = await Promise.all([switchableBranches(), workBranch(), homeBranch()]);
+  const body = `<p>ทำงานในนามสาขา:</p><div class="brlist">${list
+    .map((b) => `<label class="radio"><input type="radio" name="br" value="${b.id}" ${b.id === w?.id ? "checked" : ""}> ${esc(b.code ? b.code + " " : "")}${esc(b.name)}${b.id === home?.id ? ' <span class="mut">(สาขาของคุณ)</span>' : ""}</label>`)
+    .join("")}</div><p class="mut">หน้าขายจะตัดสต็อกและนับยอดขายที่สาขาที่เลือก</p>`;
+  const id = await dialog({
+    title: "เปลี่ยนสาขา",
+    body,
+    buttons: [{ label: "ยกเลิก", value: null }, { label: "ตกลง", value: null, submit: true, cls: "p" }],
+    onSubmit: (root) => root.querySelector('input[name="br"]:checked')?.value || null,
+  });
+  if (!id || id === w?.id) return;
+  setWorkBranch(id === home?.id ? "" : id);
+  const nb = list.find((b) => b.id === id);
+  toast("เปลี่ยนเป็น " + (nb?.name || ""));
+  await paintBranch();
+  // reopen the page so it picks up the new branch (a sale in progress stays as a draft)
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 document.addEventListener("click", () => $$(".mi.open").forEach((x) => x.classList.remove("open")));
 

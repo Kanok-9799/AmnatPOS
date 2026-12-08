@@ -4,7 +4,7 @@ import { api, auth, col, q } from "../api.js";
 import { $, $$, esc, fm, fq, r2, dialog, confirmBox, toast, select, VAT_TYPES, PAY_METHODS } from "../ui.js";
 import { findByCode, loadUnits, pickProduct, pickContact } from "../pick.js";
 import { getSettings, printSale, paper } from "../print.js";
-import { branches, myBranch, branchName, branchQty } from "../branch.js";
+import { branches, workBranch, branchQty } from "../branch.js";
 
 // ISO date -> value for <input type="datetime-local"> in local time
 const localDT = (iso) => {
@@ -99,12 +99,11 @@ export async function render(app) {
     if (!editing && !fromQuote) localStorage.setItem(DRAFT_KEY, JSON.stringify(s));
   };
 
-  // the bill's branch: an edited bill keeps its own, a new bill uses the user's branch
+  // the bill's branch: an edited bill keeps its own, a new bill uses the branch picked in File > เปลี่ยนสาขา
   const blist = await branches();
-  const ownId = (await myBranch())?.id || "";
-  // staff may also sell in the name of a VAT-registered shop (customer wants a tax invoice)
-  const shopChoices = editing ? blist.filter((b) => b.id === editing.branch) : blist.filter((b) => auth.isManager || b.id === ownId || (auth.user?.can_cross_shop && b.vat_registered));
-  let sellBranch = (editing && editing.branch) || (shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId);
+  const workId = (await workBranch())?.id || "";
+  let sellBranch = (editing && editing.branch) || workId;
+  if (!editing) s.branch = sellBranch;
 
   // SabuySoft layout: tabs Detail 1/2/3, pink header, yellow Auto Input, colored grid, buttons, black total + summary panel
   const showCost = auth.isManager; // ราคาซื้อล่าสุด column: managers only
@@ -126,7 +125,7 @@ export async function render(app) {
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
           <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
         <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
-        <div class="c-shop">${blist.length > 1 ? `<label>Company (บริษัท)</label><select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}</div>
+        <div class="c-shop">${blist.length > 1 ? `<label>Company (บริษัท)</label><input id="shop" disabled value="${esc(blist.find((b) => b.id === sellBranch)?.name || "")}" title="เปลี่ยนสาขาได้ที่เมนู File > เปลี่ยนสาขา">` : ""}</div>
         <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
         <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
         <div class="c-cr"><label>Credit (วัน)</label><input id="credit" type="number" min="0" class="n" value="${s.credit_days}"></div>
@@ -613,8 +612,7 @@ export async function render(app) {
     loadShipAddrs();
     status("");
     paintMode();
-    if (!editing) sellBranch = shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId;
-    if ($("#shop")) $("#shop").value = sellBranch;
+    if (!editing) s.branch = sellBranch = workId;
     applyShop();
   }
 
@@ -823,17 +821,9 @@ export async function render(app) {
     $("#hasvat").disabled = noVat;
     paintVat();
     paintTotals();
-    if ($("#shop")) $("#shop").title = sellBranch !== ownId ? "บิลนี้เป็นยอดขายและตัดสต็อกของร้าน " + (shop?.name || "") : "";
     await Promise.all(s.lines.filter((l) => l.kind === "product").map(async (l) => { l.product.branch_qty = await branchQty(l.product.id, sellBranch); }));
     paintRows();
   }
-  $("#shop")?.addEventListener("change", async (e) => {
-    sellBranch = e.target.value;
-    s.branch = sellBranch;
-    saveDraft();
-    await applyShop();
-    if (sellBranch !== ownId) toast("ขายในนามร้าน " + branchName(blist, sellBranch) + ": ตัดสต็อกและนับยอดขายที่ร้านนั้น");
-  });
   $("#lvl").addEventListener("change", (e) => { s.price_level = Number(e.target.value); repriceAll(); });
   $("#credit").addEventListener("change", (e) => { s.credit_days = Number(e.target.value) || 0; saveDraft(); });
   $("#po").addEventListener("change", (e) => { s.po_no = e.target.value; saveDraft(); });

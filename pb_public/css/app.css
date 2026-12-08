@@ -312,3 +312,8 @@ td.sel { background: #eef5ff; }
 .dupg tr.void td { color: #a33; }
 .dupg .row { justify-content: space-between; align-items: center; margin-top: 6px; }
 .dupg .row button { flex: none; padding: 6px 18px; }
+/* File > เปลี่ยนสาขา */
+#who.away { color: #c00; font-weight: bold; }
+.brlist { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.brlist .radio { display: flex; align-items: center; gap: 8px; font-size: 15px; cursor: pointer; }
+.brlist .radio input { width: auto; margin: 0; }

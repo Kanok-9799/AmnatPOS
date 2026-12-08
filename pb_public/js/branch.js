@@ -8,10 +8,40 @@ export async function branches(refresh = false) {
   return cache;
 }
 
-// The user's branch, or the first branch when the user has none.
-export async function myBranch() {
+// The user's own branch, or the first branch when the user has none.
+export async function homeBranch() {
   const list = await branches();
   return list.find((b) => b.id === auth.user?.branch) || list[0] || null;
+}
+
+// File > เปลี่ยนสาขา: the branch this person is working in now, kept per user on this computer.
+// Managers/admins may pick any branch; staff with can_cross_shop may pick their own or a VAT-registered shop
+// (to sell in its name). Everything else falls back to the user's own branch.
+const workKey = () => "amnatpos.workBranch." + (auth.user?.id || "");
+export async function switchableBranches() {
+  const list = await branches();
+  const home = await homeBranch();
+  if (auth.isManager) return list;
+  if (auth.user?.can_cross_shop) return list.filter((b) => b.id === home?.id || b.vat_registered);
+  return home ? [home] : [];
+}
+export async function workBranch() {
+  const id = localStorage.getItem(workKey());
+  if (id) {
+    const b = (await switchableBranches()).find((x) => x.id === id);
+    if (b) return b;
+  }
+  return homeBranch();
+}
+export function setWorkBranch(id) {
+  if (id) localStorage.setItem(workKey(), id);
+  else localStorage.removeItem(workKey());
+}
+
+// The branch pages start on: the switched branch for managers, the own branch for staff
+// (staff may only sell in another shop's name; stock and the rest stay their own).
+export async function myBranch() {
+  return auth.isManager ? workBranch() : homeBranch();
 }
 
 export const branchName = (list, id) => list.find((b) => b.id === id)?.name || "";
