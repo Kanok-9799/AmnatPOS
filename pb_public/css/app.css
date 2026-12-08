@@ -395,3 +395,4 @@ td.sel { background: #eef5ff; }
 #upd-flag { color: var(--orange); font-weight: 700; }
 .fsbtn { margin-left: 6px; align-self: center; height: 22px; padding: 0 10px; font-size: 13px; border: 1px solid #b9b39a; border-radius: 2px; background: #fff; color: #000; cursor: pointer; }
 .fsbtn:hover { background: #e2ecf8; border-color: #a9c3e4; }
+#upd-flag .updnow { margin-left: 6px; height: 20px; padding: 0 8px; font-size: 12px; border-radius: 2px; border: 1px solid var(--orange); background: #fff3e0; color: #000; cursor: pointer; }

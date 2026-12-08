@@ -439,6 +439,37 @@ async function renderLogin() {
   $("[name=identity]").focus();
 }
 
+// admins: install the newest version from GitHub right now (no waiting for the 5-minute check)
+async function updateNow() {
+  const btn = $("#upd-now");
+  btn.disabled = true;
+  btn.textContent = "กำลังตรวจ...";
+  try {
+    const info = await api("/pos/update");
+    if (info.latest && info.current === info.latest) {
+      toast("เป็นเวอร์ชันล่าสุดอยู่แล้ว โหลดหน้าใหม่", "ok");
+      setTimeout(() => location.reload(), 600);
+      return;
+    }
+    btn.textContent = "กำลังติดตั้ง...";
+    await api("/pos/update", { method: "POST" });
+    api("/pos/restart", { method: "POST" }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 3000));
+    for (let i = 0; i < 60; i++) {
+      try {
+        if ((await fetch("/api/health", { cache: "no-store" })).ok) break;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    toast("อัปเดตเรียบร้อย", "ok");
+    location.reload();
+  } catch (err) {
+    toast(err.message, "err");
+    btn.disabled = false;
+    btn.textContent = "⟳ อัปเดตทันที";
+  }
+}
+
 function logout() {
   auth.save(null);
   location.hash = "#/login";
@@ -479,7 +510,10 @@ async function start() {
     archiveYear = info.archive;
     // everyone sees when an admin switched on "website being updated" (File > Update Program)
     $("#upd-flag")?.remove();
-    if (info.updating) $("#wtitle").insertAdjacentHTML("afterend", ' <span id="upd-flag" title="ระบบอาจเริ่มใหม่เองสักครู่เมื่อมีเวอร์ชันใหม่">🔧 กำลังปรับปรุงเว็บไซต์</span>');
+    if (info.updating) {
+      $("#wtitle").insertAdjacentHTML("afterend", ` <span id="upd-flag" title="ระบบอาจเริ่มใหม่เองสักครู่เมื่อมีเวอร์ชันใหม่">🔧 กำลังปรับปรุงเว็บไซต์${auth.isAdmin ? ' <button type="button" id="upd-now" class="updnow">⟳ อัปเดตทันที</button>' : ""}</span>`);
+      $("#upd-now")?.addEventListener("click", updateNow);
+    }
   } catch {}
   if (archiveYear) {
     document.title = `AmnatPOS ปี ${archiveYear} (ดูย้อนหลัง)`;
