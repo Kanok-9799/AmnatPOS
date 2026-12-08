@@ -396,3 +396,8 @@ td.sel { background: #eef5ff; }
 .fsbtn { margin-left: 6px; align-self: center; height: 22px; padding: 0 10px; font-size: 13px; border: 1px solid #b9b39a; border-radius: 2px; background: #fff; color: #000; cursor: pointer; }
 .fsbtn:hover { background: #e2ecf8; border-color: #a9c3e4; }
 #upd-flag .updnow { margin-left: 6px; height: 20px; padding: 0 8px; font-size: 12px; border-radius: 2px; border: 1px solid var(--orange); background: #fff3e0; color: #000; cursor: pointer; }
+/* list paging in captions (customers, suppliers, reorder) */
+.ssp .cap .pager-in { margin-left: auto; margin-right: 12px; display: flex; align-items: center; gap: 3px; font-size: 13px; }
+.ssp .cap .pager-in[hidden] { display: none; }
+.ssp .cap .pager-in button { padding: 0 6px; height: 20px; font-size: 11px; border-radius: 2px; }
+.ssp .cap .pager-in input { width: 48px; height: 20px; padding: 0 4px; font-size: 13px; }

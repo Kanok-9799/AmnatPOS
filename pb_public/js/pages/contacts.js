@@ -3,6 +3,7 @@
 // the tabs on the right: More Contact Name (both) and Shipping Address (customers).
 // Keys like SabuySoft: 1-3 (customers 1-4) work the buttons of the open tab when not typing in a field.
 import { api, auth, col, q } from "../api.js";
+import { pagerHtml, makePager } from "../paging.js";
 import { $, $$, esc, fm, thDate, dialog, toast, field, select, formData, confirmBox } from "../ui.js";
 
 const STATUS = [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]];
@@ -24,7 +25,7 @@ const SUPPLIER = {
   filters: `
     <label class="w3">Supplier Name (ชื่อเจ้าหนี้)<input id="f_name" autofocus></label>
     <label class="w2">Supplier Code<input id="f_code"></label>
-    ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "ไม่จำกัดการค้นหา (Unlimit Search Data)"], ["100", "100 รายการ"], ["500", "500 รายการ"], ["1000", "1,000 รายการ"]], "", 'id="f_limit"').replace("<label>", '<label class="w5">')}
+    ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "ไม่จำกัดการค้นหา (Unlimit Search Data)"], ["100", "หน้าละ 100 รายการ"], ["500", "หน้าละ 500 รายการ"], ["1000", "หน้าละ 1,000 รายการ"]], "100", 'id="f_limit"').replace("<label>", '<label class="w5">')}
     ${select("Status", "f_status", STATUS, "1", 'id="f_status"').replace("<label>", '<label class="w3">')}`,
   caption: "Supplier Detail (รายการเจ้าหนี้)",
   filter() {
@@ -61,7 +62,7 @@ const CUSTOMER = {
     <span class="br"></span>
     <label class="w3">Customer Barcode<input id="f_barcode"></label>
     <label class="w3">Customer Code (รหัสลูกค้า)<input id="f_code"></label>
-    ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "100 รายการ"], ["500", "500 รายการ"], ["1000", "1,000 รายการ"]], "", 'id="f_limit"').replace("<label>", '<label class="w4">')}
+    ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "หน้าละ 100 รายการ"], ["500", "หน้าละ 500 รายการ"], ["1000", "หน้าละ 1,000 รายการ"]], "100", 'id="f_limit"').replace("<label>", '<label class="w4">')}
     ${select("Status", "f_status", STATUS, "1", 'id="f_status"').replace("<label>", '<label class="w3">')}`,
   caption: "Customer Detail (รายการลูกค้า)",
   filter() {
@@ -104,7 +105,7 @@ async function contactWindow(app, d) {
   const mgr = auth.isManager;
   app.innerHTML = `<div class="ssp contact ${d.bg}">
     <div class="sfilter">${d.filters}</div>
-    <div class="cap"><span>${esc(d.caption)}</span><span id="cnt">${count(0)}</span></div>
+    <div class="cap"><span>${esc(d.caption)}</span>${pagerHtml("cpager")}<span id="cnt">${count(0)}</span></div>
     <div class="grid" id="grid"></div>
     <div class="btnrow">
       <button type="button" id="b_add" class="ic greenbtn">${ADD} Add (เพิ่ม)</button>
@@ -143,17 +144,34 @@ async function contactWindow(app, d) {
     $("#grid").innerHTML = `<table><thead><tr>${d.heads.map(head).join("")}</tr></thead><tbody>${items
       .map((c, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${c.active ? "" : "void"}">${d.row(c)}</tr>`)
       .join("")}</tbody></table>`;
-    $("#cnt").textContent = count(items.length);
+    $("#cnt").textContent = count(total);
+  };
+  // paging: the limit is the page size (default 100), so a long list never loads all at once
+  let total = 0;
+  let lastQuery = null;
+  const pager = makePager("cpager", (n) => loadPage(n).catch((e) => toast(e.message, "err")));
+  const loadPage = async (n) => {
+    const limit = Number($("#f_limit").value);
+    if (limit) {
+      const r = await col(d.collection).list({ ...lastQuery, page: n, perPage: limit });
+      items = r.items;
+      total = r.totalItems;
+      pager.set(r.page, r.totalPages);
+    } else {
+      items = await col(d.collection).all(lastQuery);
+      total = items.length;
+      pager.set(1, 1);
+    }
+    sel = items.length ? 0 : -1;
+    paint();
+    $("#grid").scrollTop = 0;
+    await loadSubs();
   };
   const search = async () => {
     const parts = d.filter();
     if ($("#f_status").value) parts.push(`active = ${$("#f_status").value === "1"}`);
-    const limit = Number($("#f_limit").value);
-    const query = { filter: parts.join(" && "), sort: "name", expand: "created_by,updated_by" };
-    items = limit ? (await col(d.collection).list({ ...query, perPage: limit, skipTotal: 1 })).items : await col(d.collection).all(query);
-    sel = items.length ? 0 : -1;
-    paint();
-    await loadSubs();
+    lastQuery = { filter: parts.join(" && "), sort: "name", expand: "created_by,updated_by" };
+    await loadPage(1);
   };
   const open = async (c) => {
     if (!guard()) return;

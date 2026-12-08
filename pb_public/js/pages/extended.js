@@ -4,6 +4,7 @@ import { auth, col, q } from "../api.js";
 import { $, $$, esc, fm, fq, thDate, dialog, toast, field, select, confirmBox } from "../ui.js";
 import { branches, myBranch } from "../branch.js";
 import { pickProduct } from "../pick.js";
+import { pagerHtml, makePager } from "../paging.js";
 
 const STATUS = [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]];
 const when = (iso) => (iso ? thDate(iso) : "");
@@ -191,7 +192,7 @@ export async function renderReorder(app) {
       ${select("Brand (ยี่ห้อสินค้า)", "f_brand", opt(brands, "- ไม่ระบุยี่ห้อ -"), "", 'id="f_brand"').replace("<label>", '<label class="w3">')}
       ${select("Branch (สาขา)", "f_branch", brOpts, mine?.id || "", 'id="f_branch"').replace("<label>", '<label class="w5">')}
     </div>
-    <div class="cap"><span>Product Reorder Point Detail (รายการสินค้าที่มีกำหนดจุดสั่งซื้อ / ตั้งเตือนเมื่อใกล้หมด) <b class="brname" id="brname"></b></span><span id="cnt">${count(0)}</span></div>
+    <div class="cap"><span>Product Reorder Point Detail (รายการสินค้าที่มีกำหนดจุดสั่งซื้อ / ตั้งเตือนเมื่อใกล้หมด) <b class="brname" id="brname"></b></span>${pagerHtml("rpager")}<span id="cnt">${count(0)}</span></div>
     <div class="grid" id="grid"></div>
     <div class="btnrow">
       <button type="button" id="b_add" class="ic">${ADD} Add (เพิ่มรายการ)</button>
@@ -219,7 +220,20 @@ export async function renderReorder(app) {
           <td>${who(r, "created_by")}</td><td>${when(r.ctime)}</td><td>${who(r, "updated_by")}</td><td>${when(r.utime)}</td></tr>`;
       })
       .join("")}</tbody></table>`;
-    $("#cnt").textContent = count(items.length);
+    $("#cnt").textContent = count(total);
+  };
+  // 100 alerts per page
+  let total = 0;
+  let lastQuery = null;
+  const pager = makePager("rpager", (n) => loadPage(n).catch((e) => toast(e.message, "err")));
+  const loadPage = async (n) => {
+    const r = await col("product_alerts").list({ ...lastQuery, page: n, perPage: 100 });
+    items = r.items;
+    total = r.totalItems;
+    pager.set(r.page, r.totalPages);
+    picked.clear();
+    paint();
+    $("#grid").scrollTop = 0;
   };
   const search = async () => {
     const parts = [`branch = ${q($("#f_branch").value)}`];
@@ -231,10 +245,9 @@ export async function renderReorder(app) {
     if ($("#f_status").value) parts.push(`cancelled = ${$("#f_status").value === "0"}`);
     if ($("#f_group").value) parts.push(`product.group = ${q($("#f_group").value)}`);
     if ($("#f_brand").value) parts.push(`product.brand = ${q($("#f_brand").value)}`);
-    items = await col("product_alerts").all({ filter: parts.join(" && "), sort: "product.name", expand: "product,product.group,product.brand,product.main_supplier,branch,created_by,updated_by" });
-    picked.clear();
+    lastQuery = { filter: parts.join(" && "), sort: "product.name", expand: "product,product.group,product.brand,product.main_supplier,branch,created_by,updated_by" };
     paintBranch();
-    paint();
+    await loadPage(1);
   };
   const editQty = async (title, r) =>
     dialog({
