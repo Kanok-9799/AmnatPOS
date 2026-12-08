@@ -33,4 +33,35 @@ function backupNow(force) {
   return file;
 }
 
-module.exports = { backupDir, backupNow };
+// Before an update: back up only when the database changed since the newest backup.
+// Unchanged means the newest backup already equals the database, so it still protects it.
+// Returns { file, skipped }.
+function backupIfChanged() {
+  const mtime = (f) => {
+    try {
+      return $os.stat(f).modTime().unixMilli();
+    } catch (e) {
+      return 0;
+    }
+  };
+  const db = $app.dataDir() + "/data.db";
+  const dbTime = Math.max(mtime(db), mtime(db + "-wal"));
+  const dir = backupDir();
+  let newest = 0;
+  let newestName = "";
+  try {
+    for (const f of $os.readDir(dir)) {
+      const n = f.name();
+      if (!/^amnatpos-\d{4}-\d{2}-\d{2}.*\.db$/.test(n)) continue;
+      const t = mtime(`${dir}/${n}`);
+      if (t > newest) {
+        newest = t;
+        newestName = n;
+      }
+    }
+  } catch (e) {}
+  if (newest && dbTime && dbTime <= newest) return { file: `${dir}/${newestName}`, skipped: true };
+  return { file: backupNow(true), skipped: false };
+}
+
+module.exports = { backupDir, backupNow, backupIfChanged };

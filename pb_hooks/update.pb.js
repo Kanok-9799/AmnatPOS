@@ -30,7 +30,8 @@ routerAdd(
     const script = `${__hooks}/../update.sh`;
     let backup = "";
     try {
-      backup = require(`${__hooks}/lib/backup.js`).backupNow(true);
+      const bk = require(`${__hooks}/lib/backup.js`).backupIfChanged(); // skip when the data did not change
+      backup = bk.file;
     } catch (err) {
       throw new BadRequestError("สำรองข้อมูลก่อนอัปเดตไม่สำเร็จ จึงยังไม่อัปเดต: " + err);
     }

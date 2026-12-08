@@ -19,7 +19,9 @@ cronAdd("amnatpos_auto_update", "*/5 * * * *", () => {
     const cur = get("current");
     const latest = get("latest");
     if (!/^[0-9a-f]{40}$/.test(latest) || cur === latest) return;
-    const backup = require(`${__hooks}/lib/backup.js`).backupNow(true);
+    // back up only if the database changed since the last backup (an update changes the program, not the data)
+    const bk = require(`${__hooks}/lib/backup.js`).backupIfChanged();
+    const backup = (bk.skipped ? "unchanged, newest backup " : "") + bk.file;
     const res = toString($os.cmd("bash", script, "apply").combinedOutput()).trim();
     if (!/updated=/.test(res)) {
       log.error("auto update failed", "out", res.slice(-400));
