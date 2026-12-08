@@ -105,11 +105,13 @@ python tools/import_sabuysoft.py --mssql-password ... --pb-url https://<ที�
 
 ## อัปเดตโปรแกรม
 
+ทำที่หน้าเว็บได้เลย ไม่ต้องใช้ Terminal: เข้าระบบด้วยบัญชีผู้ดูแล (admin) แล้วไปที่เมนู **File > Update Program** กด "อัปเดตเป็นเวอร์ชันล่าสุด" ระบบจะสำรองฐานข้อมูลก่อน ดาวน์โหลดโปรแกรมใหม่จาก GitHub (สาขาตาม `AMNATPOS_UPDATE_REF` ใน `/opt/amnatpos/amnatpos.env`) แล้วเริ่มระบบใหม่เอง ฐานข้อมูลไม่ถูกลบ โปรแกรมชุดก่อนเก็บไว้ที่ `/opt/amnatpos/prev`
+
+ถ้าหน้าเว็บอัปเดตไม่ได้ (เช่นเซิร์ฟเวอร์ที่ติดตั้งก่อนมีเมนูนี้ ต้องทำแบบนี้ครั้งเดียว):
+
 ```
 cd ~/AmnatPOS && git pull && sudo bash deploy/setup-server.sh
 ```
-
-ฐานข้อมูลไม่ถูกลบ
 
 ## ข้อควรรู้
 

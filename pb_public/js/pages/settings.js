@@ -158,3 +158,61 @@ export async function renderBackup(app) {
     }
   });
 }
+
+// File > Update Program: admins update the program from GitHub here, no Terminal needed.
+export async function renderUpdate(app) {
+  app.innerHTML = `<h2>Update Program</h2><div class="card" style="max-width:640px"><p id="ust" class="mut">กำลังตรวจสอบเวอร์ชัน...</p>
+    <p><button id="ubtn" class="p big" disabled>อัปเดตเป็นเวอร์ชันล่าสุด</button></p>
+    <p class="mut">ระบบจะสำรองฐานข้อมูลก่อน แล้วดาวน์โหลดโปรแกรมใหม่ และเริ่มระบบใหม่เอง (ประมาณ 1 นาที) ข้อมูลไม่หาย ควรอัปเดตตอนไม่มีใครขายอยู่</p></div>`;
+  const st = $("#ust");
+  const btn = $("#ubtn");
+  if (!auth.isAdmin) {
+    st.textContent = "อัปเดตโปรแกรมได้เฉพาะผู้ดูแลระบบ (admin)";
+    return;
+  }
+  const short = (x) => (x && x !== "unknown" ? x.slice(0, 7) : "ไม่ทราบ");
+  let info;
+  try {
+    info = await api("/pos/update");
+  } catch (err) {
+    st.textContent = err.message;
+    return;
+  }
+  if (!info.supported) {
+    st.textContent = "เครื่องนี้อัปเดตผ่านหน้าเว็บไม่ได้ (ใช้ได้กับเซิร์ฟเวอร์ที่ติดตั้งด้วย deploy/setup-server.sh)";
+    return;
+  }
+  if (!info.latest) {
+    st.textContent = "ติดต่อ GitHub ไม่ได้ ลองใหม่ภายหลัง " + (info.raw || "");
+    return;
+  }
+  const same = info.current === info.latest;
+  st.innerHTML = `เวอร์ชันที่ใช้อยู่: <b>${esc(short(info.current))}</b> · ล่าสุด: <b>${esc(short(info.latest))}</b> (${esc(info.ref)})<br>${
+    same ? '<span class="ok">ใช้เวอร์ชันล่าสุดอยู่แล้ว</span>' : '<span class="low">มีเวอร์ชันใหม่</span>'
+  }`;
+  btn.disabled = same;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    st.textContent = "กำลังสำรองข้อมูลและดาวน์โหลดโปรแกรมใหม่...";
+    try {
+      await api("/pos/update", { method: "POST" });
+    } catch (err) {
+      st.textContent = err.message;
+      toast(err.message, "err");
+      btn.disabled = false;
+      return;
+    }
+    st.textContent = "ติดตั้งแล้ว กำลังเริ่มระบบใหม่...";
+    api("/pos/restart", { method: "POST" }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 3000));
+    for (let i = 0; i < 60; i++) {
+      try {
+        const r = await fetch("/api/health", { cache: "no-store" });
+        if (r.ok) break;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    toast("อัปเดตเรียบร้อย", "ok");
+    location.reload();
+  });
+}

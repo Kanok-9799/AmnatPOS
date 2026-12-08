@@ -55,6 +55,11 @@ for d in pb_hooks pb_migrations pb_public; do
   rm -rf "${APP:?}/$d"
   cp -r "$SRC/$d" "$APP/$d"
 done
+# later updates are done in the browser: File > Update Program (admins) runs update.sh
+cp "$SRC/deploy/update.sh" "$APP/update.sh" && chmod 755 "$APP/update.sh"
+git -C "$SRC" rev-parse HEAD >"$APP/VERSION" 2>/dev/null || true
+REF="$(git -C "$SRC" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+[ "$REF" = HEAD ] && REF=main
 
 if [ ! -f "$APP/amnatpos.env" ]; then
   cat >"$APP/amnatpos.env" <<EOF
@@ -64,9 +69,12 @@ AMNATPOS_ARCHIVE_DIR=$APP/archive
 # Sign in with Google: redirect URI in Google Cloud Console = https://$DOMAIN/
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+# branch that File > Update Program downloads from GitHub
+AMNATPOS_UPDATE_REF=$REF
 EOF
 else
   sed -i "s|^AMNATPOS_DOMAIN=.*|AMNATPOS_DOMAIN=$DOMAIN|" "$APP/amnatpos.env"
+  grep -q '^AMNATPOS_UPDATE_REF=' "$APP/amnatpos.env" || echo "AMNATPOS_UPDATE_REF=$REF" >>"$APP/amnatpos.env"
 fi
 chmod 640 "$APP/amnatpos.env"
 chown -R amnatpos:amnatpos "$APP"

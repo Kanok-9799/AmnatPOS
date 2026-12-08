@@ -1,0 +1,59 @@
+/// <reference path="../pb_data/types.d.ts" />
+// File > Update Program: admins update the program from GitHub in the browser, no Terminal.
+// Uses update.sh next to pb_hooks (installed by deploy/setup-server.sh on the cloud server).
+// The database is backed up first and is not changed; the server restarts to run new migrations.
+
+routerAdd(
+  "GET",
+  "/api/pos/update",
+  (e) => {
+    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("อัปเดตโปรแกรมได้เฉพาะผู้ดูแล");
+    const script = `${__hooks}/../update.sh`;
+    try {
+      $os.stat(script);
+    } catch {
+      return e.json(200, { supported: false });
+    }
+    const out = toString($os.cmd("bash", script, "check").combinedOutput()).trim();
+    const get = (k) => ((out.match(new RegExp(k + "=(\\S+)")) || [])[1] || "");
+    return e.json(200, { supported: true, current: get("current"), latest: get("latest"), ref: get("ref"), raw: get("latest") ? "" : out });
+  },
+  $apis.requireAuth("users")
+);
+
+routerAdd(
+  "POST",
+  "/api/pos/update",
+  (e) => {
+    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("อัปเดตโปรแกรมได้เฉพาะผู้ดูแล");
+    if ($os.getenv("AMNATPOS_ARCHIVE")) throw new BadRequestError("โหมดดูย้อนหลังอัปเดตไม่ได้");
+    const script = `${__hooks}/../update.sh`;
+    let backup = "";
+    try {
+      backup = require(`${__hooks}/lib/backup.js`).backupNow(true);
+    } catch (err) {
+      throw new BadRequestError("สำรองข้อมูลก่อนอัปเดตไม่สำเร็จ จึงยังไม่อัปเดต: " + err);
+    }
+    let out = "";
+    try {
+      out = toString($os.cmd("bash", script, "apply").combinedOutput()).trim();
+    } catch (err) {
+      throw new BadRequestError("อัปเดตไม่สำเร็จ: " + err);
+    }
+    if (!/updated=/.test(out)) throw new BadRequestError("อัปเดตไม่สำเร็จ: " + out.slice(-400));
+    return e.json(200, { ok: true, backup, out });
+  },
+  $apis.requireAuth("users")
+);
+
+// restart so new migrations run; the connection drops, the page waits for /api/health and reloads
+routerAdd(
+  "POST",
+  "/api/pos/restart",
+  (e) => {
+    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("เฉพาะผู้ดูแล");
+    e.json(200, { ok: true });
+    $app.restart();
+  },
+  $apis.requireAuth("users")
+);
