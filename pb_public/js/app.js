@@ -462,7 +462,11 @@ async function start() {
     toast(err.message, "err");
   }
   try {
-    archiveYear = (await api("/pos/info")).archive;
+    const info = await api("/pos/info");
+    archiveYear = info.archive;
+    // everyone sees when an admin switched on "website being updated" (File > Update Program)
+    $("#upd-flag")?.remove();
+    if (info.updating) $("#wtitle").insertAdjacentHTML("afterend", ' <span id="upd-flag" title="ระบบอาจเริ่มใหม่เองสักครู่เมื่อมีเวอร์ชันใหม่">🔧 กำลังปรับปรุงเว็บไซต์</span>');
   } catch {}
   if (archiveYear) {
     document.title = `AmnatPOS ปี ${archiveYear} (ดูย้อนหลัง)`;

@@ -16,7 +16,8 @@ routerAdd(
     }
     const out = toString($os.cmd("bash", script, "check").combinedOutput()).trim();
     const get = (k) => ((out.match(new RegExp(k + "=(\\S+)")) || [])[1] || "");
-    return e.json(200, { supported: true, current: get("current"), latest: get("latest"), ref: get("ref"), raw: get("latest") ? "" : out });
+    const autoUntil = require(`${__hooks}/lib/autoupdate.js`).until();
+    return e.json(200, { supported: true, current: get("current"), latest: get("latest"), ref: get("ref"), raw: get("latest") ? "" : out, autoUntil });
   },
   $apis.requireAuth("users")
 );
@@ -43,6 +44,18 @@ routerAdd(
     }
     if (!/updated=/.test(out)) throw new BadRequestError("อัปเดตไม่สำเร็จ: " + out.slice(-400));
     return e.json(200, { ok: true, backup, out });
+  },
+  $apis.requireAuth("users")
+);
+
+// switch "website being updated" on (auto update every 5 minutes, off by itself after 12 hours) or off
+routerAdd(
+  "POST",
+  "/api/pos/update/auto",
+  (e) => {
+    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("เฉพาะผู้ดูแล");
+    const on = !!(e.requestInfo().body || {}).on;
+    return e.json(200, { autoUntil: require(`${__hooks}/lib/autoupdate.js`).set(on) });
   },
   $apis.requireAuth("users")
 );

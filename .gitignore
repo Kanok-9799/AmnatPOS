@@ -9,3 +9,4 @@ __pycache__/
 *.pyc
 CHANGELOG.md
 LICENSE.md
+autoupdate.until

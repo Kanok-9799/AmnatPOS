@@ -3,9 +3,11 @@
 // Every 5 minutes the server asks GitHub for the latest commit of AMNATPOS_UPDATE_REF.
 // When it is newer: back up the database, install the new code (update.sh apply, same as
 // File > Update Program) and restart so new migrations run. Open pages reconnect on their own.
-// Off when AMNATPOS_AUTO_UPDATE=0, in archive mode, or where update.sh is not installed (shop PC).
+// Only while an admin has switched on "website being updated" (File > Update Program, turns itself off
+// after 12 hours). Off when AMNATPOS_AUTO_UPDATE=0, in archive mode, or where update.sh is not installed.
 cronAdd("amnatpos_auto_update", "*/5 * * * *", () => {
   if ($os.getenv("AMNATPOS_AUTO_UPDATE") === "0" || $os.getenv("AMNATPOS_ARCHIVE")) return;
+  if (!require(`${__hooks}/lib/autoupdate.js`).until()) return;
   const script = `${__hooks}/../update.sh`;
   try {
     $os.stat(script);

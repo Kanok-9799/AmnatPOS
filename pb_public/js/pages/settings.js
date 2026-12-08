@@ -163,7 +163,11 @@ export async function renderBackup(app) {
 export async function renderUpdate(app) {
   app.innerHTML = `<h2>Update Program</h2><div class="card" style="max-width:640px"><p id="ust" class="mut">กำลังตรวจสอบเวอร์ชัน...</p>
     <p><button id="ubtn" class="p big" disabled>อัปเดตเป็นเวอร์ชันล่าสุด</button></p>
-    <p class="mut">ระบบจะสำรองฐานข้อมูลก่อน แล้วดาวน์โหลดโปรแกรมใหม่ และเริ่มระบบใหม่เอง (ประมาณ 1 นาที) ข้อมูลไม่หาย ควรอัปเดตตอนไม่มีใครขายอยู่</p></div>`;
+    <p class="mut">ระบบจะสำรองฐานข้อมูลก่อน (ถ้าข้อมูลเปลี่ยนจากไฟล์สำรองล่าสุด) แล้วดาวน์โหลดโปรแกรมใหม่ และเริ่มระบบใหม่เอง ข้อมูลไม่หาย ควรอัปเดตตอนไม่มีใครขายอยู่</p></div>
+    <div class="card" style="max-width:640px"><h3>สถานะ: กำลังปรับปรุงเว็บไซต์</h3>
+    <p><label class="chk"><input type="checkbox" id="autoon" disabled> เปิด = เช็กเวอร์ชันใหม่ทุก 5 นาที และติดตั้งให้เอง</label></p>
+    <p id="autost" class="mut"></p>
+    <p class="mut">เปิดเฉพาะช่วงที่กำลังแก้ไขหน้าเว็บ ปิดแล้วระบบจะไม่เช็กเลย ถ้าลืมปิด ระบบปิดเองหลัง 12 ชั่วโมง</p></div>`;
   const st = $("#ust");
   const btn = $("#ubtn");
   if (!auth.isAdmin) {
@@ -186,6 +190,23 @@ export async function renderUpdate(app) {
     st.textContent = "ติดต่อ GitHub ไม่ได้ ลองใหม่ภายหลัง " + (info.raw || "");
     return;
   }
+  const auto = $("#autoon");
+  const paintAuto = (t) => {
+    auto.checked = !!t;
+    $("#autost").innerHTML = t ? `<span class="low">เปิดอยู่</span> ถึง ${esc(thDate(new Date(t).toISOString()))} น.` : "ปิดอยู่";
+  };
+  paintAuto(info.autoUntil);
+  auto.disabled = false;
+  auto.addEventListener("change", async () => {
+    try {
+      const r = await api("/pos/update/auto", { method: "POST", body: { on: auto.checked } });
+      paintAuto(r.autoUntil);
+      toast(r.autoUntil ? "เปิดสถานะกำลังปรับปรุงเว็บไซต์แล้ว" : "ปิดแล้ว ระบบจะไม่เช็กอัปเดตอัตโนมัติ", "ok");
+    } catch (err) {
+      toast(err.message, "err");
+      auto.checked = !auto.checked;
+    }
+  });
   const same = info.current === info.latest;
   st.innerHTML = `เวอร์ชันที่ใช้อยู่: <b>${esc(short(info.current))}</b> · ล่าสุด: <b>${esc(short(info.latest))}</b> (${esc(info.ref)})<br>${
     same ? '<span class="ok">ใช้เวอร์ชันล่าสุดอยู่แล้ว</span>' : '<span class="low">มีเวอร์ชันใหม่</span>'

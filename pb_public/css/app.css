@@ -392,3 +392,4 @@ td.sel { background: #eef5ff; }
 .prod .grid th, .ssp .grid th { padding: 1px 6px; }
 .prod .grid td, .ssp .grid td { padding: 1px 6px; }
 .prod { grid-template-rows: auto 1fr auto 210px; }
+#upd-flag { color: var(--orange); font-weight: 700; }

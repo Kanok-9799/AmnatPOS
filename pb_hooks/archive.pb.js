@@ -13,7 +13,11 @@
 //   On start the archive trims itself to that year only.
 
 routerAdd("GET", "/api/pos/info", (e) => {
-  return e.json(200, { archive: $os.getenv("AMNATPOS_ARCHIVE") || "" });
+  let updating = 0;
+  try {
+    updating = require(`${__hooks}/lib/autoupdate.js`).until();
+  } catch (err) {}
+  return e.json(200, { archive: $os.getenv("AMNATPOS_ARCHIVE") || "", updating });
 });
 
 // archive databases are read only for everyone except superusers (used by the importer)
