@@ -1,4 +1,4 @@
-import { api, auth, login, refreshAuth } from "./api.js";
+import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finishGoogleLogin } from "./api.js";
 import { $, $$, esc, toast } from "./ui.js";
 
 // Menu follows the old SabuySoft layout so staff find things where they used to.
@@ -148,7 +148,13 @@ async function renderLogin() {
   app.innerHTML = `<form class="card login" id="f"><h2>เข้าสู่ระบบ AmnatPOS</h2>
     <label>อีเมล<input name="identity" autocomplete="username" required autofocus></label>
     <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
-    <p><button class="p big">เข้าสู่ระบบ</button></p></form>`;
+    <p><button class="p big">เข้าสู่ระบบ</button></p>
+    <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div></form>`;
+  googleProvider().then((g) => {
+    if (!g) return;
+    $("#gbox").hidden = false;
+    $("#gbtn").addEventListener("click", () => startGoogleLogin(g));
+  });
   $("#f").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
@@ -177,6 +183,11 @@ document.addEventListener("keydown", (e) => {
 
 let archiveYear = "";
 async function start() {
+  try {
+    if (await finishGoogleLogin()) toast("เข้าสู่ระบบด้วย Google แล้ว");
+  } catch (err) {
+    toast(err.message, "err");
+  }
   try {
     archiveYear = (await api("/pos/info")).archive;
   } catch {}

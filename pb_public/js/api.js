@@ -94,3 +94,43 @@ export async function refreshAuth() {
     return null;
   }
 }
+
+// ---------- Sign in with Google (OAuth2 redirect flow, no SDK) ----------
+const OAUTH_KEY = "amnatpos.oauth";
+export const oauthRedirectURL = () => location.origin + "/";
+
+export async function googleProvider() {
+  try {
+    const m = await api("/collections/users/auth-methods");
+    return (m.oauth2?.enabled && m.oauth2.providers.find((p) => p.name === "google")) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function startGoogleLogin(provider) {
+  sessionStorage.setItem(OAUTH_KEY, JSON.stringify({ state: provider.state, codeVerifier: provider.codeVerifier, hash: location.hash }));
+  location.href = provider.authURL + encodeURIComponent(oauthRedirectURL());
+}
+
+// Call on page load. Returns true when a Google redirect was handled.
+export async function finishGoogleLogin() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("state") || !(params.has("code") || params.has("error"))) return false;
+  const saved = JSON.parse(sessionStorage.getItem(OAUTH_KEY) || "null");
+  sessionStorage.removeItem(OAUTH_KEY);
+  history.replaceState(null, "", "/" + (saved?.hash || "#/sell"));
+  if (params.has("error")) throw new Error("ยกเลิกการเข้าสู่ระบบด้วย Google");
+  if (!saved || saved.state !== params.get("state")) throw new Error("การเข้าสู่ระบบด้วย Google ไม่ถูกต้อง ลองใหม่อีกครั้ง");
+  try {
+    const d = await api("/collections/users/auth-with-oauth2", {
+      method: "POST",
+      body: { provider: "google", code: params.get("code"), codeVerifier: saved.codeVerifier, redirectURL: oauthRedirectURL() },
+    });
+    auth.save(d);
+    return true;
+  } catch (err) {
+    if (err.status === 400 || err.status === 403) throw new Error("เข้าสู่ระบบด้วย Google ไม่สำเร็จ ถ้าเป็นพนักงานใหม่ ให้ผู้ดูแลเพิ่มอีเมล Google นี้ที่เมนู ข้อมูล > พนักงาน ก่อน");
+    throw err;
+  }
+}
