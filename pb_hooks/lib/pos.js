@@ -33,7 +33,7 @@ function getSettings(app) {
 }
 
 // ---------- document numbers: e.g. IV691207-001 (Thai year) ----------
-const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", purchase: "RC", adjust: "AJ", transfer: "TR", loan: "LN" };
+const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", sale_do: "DO", quote: "QT", purchase: "RC", adjust: "AJ", transfer: "TR", loan: "LN" };
 
 function nextDocNo(app, docType, branchId, when) {
   const t = new Date((when ? new Date(when).getTime() : Date.now()) + TH_OFFSET_MS);
@@ -103,7 +103,7 @@ function nextDocNo(app, docType, branchId, when) {
   app.save(seq);
   return no;
 }
-const DOC_TABLE = { sale_abb: "sales", sale_iv: "sales", sale_cash: "sales", purchase: "purchases", adjust: "stock_moves", transfer: "stock_moves", loan: "loans" };
+const DOC_TABLE = { sale_abb: "sales", sale_iv: "sales", sale_cash: "sales", sale_do: "sales", quote: "sales", purchase: "purchases", adjust: "stock_moves", transfer: "stock_moves", loan: "loans" };
 
 // ---------- branches ----------
 // Which branch a request works in. Managers may pick any active branch,

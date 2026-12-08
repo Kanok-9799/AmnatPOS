@@ -77,11 +77,15 @@ function invoiceHtml(sale, items, s) {
   const c = sale.expand?.customer || {};
   const addr = [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
   const isTax = sale.vat_type !== "none";
+  const quote = sale.status === "quote" || sale.status === "quote_used" || sale.doc_type === "quote";
+  const title = quote ? "ใบเสนอราคา" : sale.doc_type === "sale_do" ? (isTax ? "ใบกำกับภาษี / ใบส่งของ" : "ใบส่งของ") : isTax ? "ใบกำกับภาษี / ใบส่งของ" : "ใบส่งของ / ใบแจ้งหนี้";
+  const dated = quote ? (sale.due_date ? `ยืนราคาถึง ${thDate(sale.due_date, false)}<br>` : "") : sale.credit_days ? `เครดิต ${sale.credit_days} วัน ครบกำหนด ${thDate(sale.due_date, false)}<br>` : "";
+  const signs = quote ? ["ผู้เสนอราคา", "ผู้อนุมัติ", "ลูกค้ายืนยันสั่งซื้อ"] : ["ผู้รับสินค้า", "ผู้ส่งสินค้า", "ผู้รับเงิน"];
   return `<div class="inv">
   <div class="hdr"><div><h1>${esc(s.company_name || "")}</h1>${esc(s.company_address || "")}<br>
     ${s.company_tax_id ? `เลขประจำตัวผู้เสียภาษี ${esc(s.company_tax_id)} ${esc(s.company_rd_branch || "สำนักงานใหญ่")}<br>` : ""}${s.company_tel ? `โทร ${esc(s.company_tel)}` : ""}</div>
-    <div style="text-align:right"><h1>${isTax ? "ใบกำกับภาษี / ใบส่งของ" : "ใบส่งของ / ใบแจ้งหนี้"}</h1>
-    เลขที่ ${esc(sale.doc_no)}<br>วันที่ ${thDate(sale.date, false)}<br>${sale.credit_days ? `เครดิต ${sale.credit_days} วัน ครบกำหนด ${thDate(sale.due_date, false)}<br>` : ""}${sale.po_no ? `PO ${esc(sale.po_no)}` : ""}</div></div>
+    <div style="text-align:right"><h1>${title}</h1>
+    เลขที่ ${esc(sale.doc_no)}<br>วันที่ ${thDate(sale.date, false)}<br>${dated}${sale.po_no ? `PO ${esc(sale.po_no)}` : ""}</div></div>
   <p><b>ลูกค้า</b> ${esc(sale.customer_name)} ${c.tax_id ? `<br>เลขประจำตัวผู้เสียภาษี ${esc(c.tax_id)} ${esc(c.rd_branch || "")}` : ""}${addr ? `<br>${esc(addr)}` : ""}</p>
   <table><thead><tr><th>#</th><th>รายการ</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>ส่วนลด</th><th>จำนวนเงิน</th></tr></thead><tbody>
   ${items
@@ -98,7 +102,7 @@ function invoiceHtml(sale, items, s) {
     <tr><td><b>รวมทั้งสิ้น</b></td><td style="text-align:right"><b>${fm(sale.total)}</b></td></tr>
   </table>
   ${sale.comment ? `<p>หมายเหตุ: ${esc(sale.comment)}</p>` : ""}
-  <div style="display:flex;justify-content:space-around;margin-top:50px;text-align:center"><div>________________<br>ผู้รับสินค้า</div><div>________________<br>ผู้ส่งสินค้า</div><div>________________<br>ผู้รับเงิน</div></div>
-  ${sale.status !== "active" ? `<p style="text-align:center"><b>*** เอกสารนี้ถูกยกเลิก ***</b></p>` : ""}
+  <div style="display:flex;justify-content:space-around;margin-top:50px;text-align:center">${signs.map((x) => `<div>________________<br>${x}</div>`).join("")}</div>
+  ${sale.status === "void" || sale.status === "replaced" ? `<p style="text-align:center"><b>*** เอกสารนี้ถูกยกเลิก ***</b></p>` : ""}
   </div>`;
 }

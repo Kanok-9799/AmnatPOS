@@ -16,7 +16,7 @@ function rangeBar(extra = "") {
 export async function render(app) {
   const blist = await branches();
   const bsel = await branchSelect("สาขา", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' });
-  app.innerHTML = `<h2>รายการขาย</h2>${rangeBar(bsel + `<label>สถานะ<select id="st"><option value="active">ปกติ</option><option value="void">ยกเลิก</option><option value="">ทั้งหมด</option></select></label>`)}
+  app.innerHTML = `<h2>รายการขาย</h2>${rangeBar(bsel + `<label>สถานะ<select id="st"><option value="active">ปกติ</option><option value="void">ยกเลิก</option><option value="quote">ใบเสนอราคา (ยังไม่เปิดบิล)</option><option value="quote_used">ใบเสนอราคา (เปิดบิลแล้ว)</option><option value="">ทั้งหมด</option></select></label>`)}
     <div class="stats" id="stats"></div><div id="list"></div>`;
   let page = 1;
   const load = async () => {
@@ -40,7 +40,7 @@ export async function render(app) {
     $("#list").innerHTML = table(
       ["วันที่", "เลขที่บิล", ...(blist.length > 1 ? ["สาขา"] : []), "ลูกค้า", "ชำระ", "VAT", "#รวม", ...(auth.isManager ? ["#กำไร"] : []), "พนักงาน", "สถานะ"],
       r.items.map(
-        (s) => `<tr class="click ${s.status === "void" ? "void" : ""}" data-id="${s.id}"><td>${thDate(s.date)}</td><td>${esc(s.doc_no)}${s.edit_count ? ` <span class="tag">แก้ไข ${s.edit_count}</span>` : ""}</td>${blist.length > 1 ? `<td>${esc(branchName(blist, s.branch))}</td>` : ""}<td>${esc(s.customer_name)}</td><td>${esc(label(PAY_METHODS, s.pay_method))}${s.pay_method === "credit" ? ` ${s.credit_days} วัน` : ""}</td><td>${esc(label(VAT_TYPES, s.vat_type))}</td><td class="n">${fm(s.total)}</td>${auth.isManager ? `<td class="n">${fm(s.profit)}</td>` : ""}<td>${esc(s.expand?.user?.name || "")}</td><td>${s.status === "void" ? '<span class="tag void">ยกเลิก</span>' : ""}</td></tr>`
+        (s) => `<tr class="click ${s.status === "void" ? "void" : ""}" data-id="${s.id}"><td>${thDate(s.date)}</td><td>${esc(s.doc_no)}${s.edit_count ? ` <span class="tag">แก้ไข ${s.edit_count}</span>` : ""}</td>${blist.length > 1 ? `<td>${esc(branchName(blist, s.branch))}</td>` : ""}<td>${esc(s.customer_name)}</td><td>${esc(label(PAY_METHODS, s.pay_method))}${s.pay_method === "credit" ? ` ${s.credit_days} วัน` : ""}</td><td>${esc(label(VAT_TYPES, s.vat_type))}</td><td class="n">${fm(s.total)}</td>${auth.isManager ? `<td class="n">${fm(s.profit)}</td>` : ""}<td>${esc(s.expand?.user?.name || "")}</td><td>${s.status === "void" ? '<span class="tag void">ยกเลิก</span>' : s.status === "quote" ? '<span class="tag">ใบเสนอราคา</span>' : s.status === "quote_used" ? '<span class="tag">เสนอราคา: เปิดบิลแล้ว</span>' : s.doc_type === "sale_do" ? '<span class="tag">ใบส่งของ</span>' : ""}</td></tr>`
       )
     );
     $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));
@@ -56,9 +56,10 @@ export async function render(app) {
 export async function showSale(id, reload) {
   const [s, items] = await Promise.all([col("sales").get(id, { expand: "user,customer,branch,ordered_from" }), col("sale_items").all({ filter: `sale = ${q(id)}`, sort: "line" })]);
   const mgr = auth.isManager;
-  const buttons = [{ label: "ปิด", value: null }, { label: "พิมพ์ใบเสร็จ", value: "receipt" }, { label: "พิมพ์ใบกำกับ A4", value: "invoice" }];
+  const buttons = [{ label: "ปิด", value: null }, { label: "พิมพ์ใบเสร็จ", value: "receipt" }, { label: "พิมพ์ A4", value: "invoice" }];
   if ((mgr || auth.user?.can_edit_bills) && s.status === "active") buttons.push({ label: "แก้ไขบิล", value: "edit" });
-  if (mgr && s.status === "active") buttons.push({ label: "ยกเลิกบิล", value: "void", cls: "d" });
+  if (s.status === "quote") buttons.push({ label: "แก้ไขใบเสนอราคา", value: "edit" }, { label: "เปิดเป็นบิล", value: "bill", cls: "p" });
+  if (mgr && (s.status === "active" || s.status === "quote")) buttons.push({ label: s.status === "quote" ? "ยกเลิกใบเสนอราคา" : "ยกเลิกบิล", value: "void", cls: "d" });
   const v = await dialog({
     title: `บิล ${s.doc_no}${s.status === "void" ? " (ยกเลิก)" : ""}`,
     wide: true,
@@ -71,6 +72,10 @@ export async function showSale(id, reload) {
     buttons,
   });
   if (v === "receipt" || v === "invoice") return printSale(id, v);
+  if (v === "bill") {
+    location.hash = `#/sell?quote=${id}`;
+    return;
+  }
   if (v === "edit") {
     location.hash = `#/sell?edit=${id}`;
     return;

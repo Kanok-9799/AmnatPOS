@@ -18,9 +18,12 @@ const DRAFT_KEY = "amnatpos.sell.draft";
 export async function render(app) {
   app.className = "full";
   const settings = await getSettings();
-  const editId = new URLSearchParams(location.hash.split("?")[1] || "").get("edit");
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const editId = qs.get("edit");
+  const quoteId = qs.get("quote");
 
   const blank = () => ({
+    mode: "sale", // sale | delivery | quote
     customer: null,
     customer_name: "เงินสด",
     vat_type: settings.default_vat_type || "include",
@@ -34,47 +37,60 @@ export async function render(app) {
     charge_pct: 0,
     lines: [],
   });
-  let s = blank();
-  let editing = null;
-  const canEditBills = auth.isManager || !!auth.user?.can_edit_bills;
-  if (editId) {
-    if (!canEditBills) {
-      toast("ไม่มีสิทธิ์แก้ไขบิล", "err");
-    } else {
-      editing = await col("sales").get(editId, { expand: "customer" });
-      const items = await col("sale_items").all({ filter: `sale = ${q(editId)}`, sort: "line", expand: "product" });
-      s = {
-        customer: editing.expand?.customer || null,
-        customer_name: editing.customer_name,
-        vat_type: editing.vat_type,
-        price_level: editing.price_level || 1,
-        credit_days: editing.credit_days,
-        doc_type: editing.doc_type === "sale_iv" ? "iv" : "abb",
-        po_no: editing.po_no,
-        comment: editing.comment,
-        discount_pct: editing.discount_pct,
-        discount_cash: r2(editing.discount_amt - (editing.subtotal * editing.discount_pct) / 100),
-        charge_pct: editing.charge_pct,
-        lines: [],
-      };
-      for (const it of items) {
-        if (it.kind === "text") {
-          s.lines.push({ kind: "text", name: it.name, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: 0, vat: it.vat, note: it.note });
-        } else if (it.expand?.product) {
-          const units = await loadUnits(it.product);
-          s.lines.push({ kind: "product", product: it.expand.product, units, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, note: it.note });
-        }
+  const MODE_OF = (rec) => (rec.status === "quote" ? "quote" : rec.doc_type === "sale_do" ? "delivery" : "sale");
+  // a saved bill or quotation -> sell screen state
+  async function loadDoc(rec) {
+    const items = await col("sale_items").all({ filter: `sale = ${q(rec.id)}`, sort: "line", expand: "product" });
+    const d = {
+      mode: MODE_OF(rec),
+      customer: rec.expand?.customer || null,
+      customer_name: rec.customer_name,
+      vat_type: rec.vat_type,
+      price_level: rec.price_level || 1,
+      credit_days: rec.credit_days,
+      doc_type: rec.doc_type === "sale_iv" ? "iv" : "abb",
+      po_no: rec.po_no,
+      comment: rec.comment,
+      discount_pct: rec.discount_pct,
+      discount_cash: r2(rec.discount_amt - (rec.subtotal * rec.discount_pct) / 100),
+      charge_pct: rec.charge_pct,
+      lines: [],
+    };
+    for (const it of items) {
+      if (it.kind === "text") {
+        d.lines.push({ kind: "text", name: it.name, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: 0, vat: it.vat, note: it.note });
+      } else if (it.expand?.product) {
+        const units = await loadUnits(it.product);
+        d.lines.push({ kind: "product", product: it.expand.product, units, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, note: it.note });
       }
     }
+    return d;
+  }
+  let s = blank();
+  let editing = null;
+  let fromQuote = null; // quotation being turned into a bill
+  const canEditBills = auth.isManager || !!auth.user?.can_edit_bills;
+  if (editId) {
+    const rec = await col("sales").get(editId, { expand: "customer" });
+    if (rec.status !== "quote" && !canEditBills) {
+      toast("ไม่มีสิทธิ์แก้ไขบิล", "err");
+    } else {
+      editing = rec;
+      s = await loadDoc(rec);
+    }
+  } else if (quoteId) {
+    fromQuote = await col("sales").get(quoteId, { expand: "customer" });
+    s = await loadDoc(fromQuote);
+    s.mode = "sale";
   } else {
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
-      if (d && d.lines?.length) s = d;
+      if (d && d.lines?.length) s = Object.assign(blank(), d);
     } catch {}
   }
 
   const saveDraft = () => {
-    if (!editing) localStorage.setItem(DRAFT_KEY, JSON.stringify(s));
+    if (!editing && !fromQuote) localStorage.setItem(DRAFT_KEY, JSON.stringify(s));
   };
 
   // the bill's branch: an edited bill keeps its own, a new bill uses the user's branch
@@ -85,10 +101,17 @@ export async function render(app) {
   let sellBranch = (editing && editing.branch) || (shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId);
 
   app.innerHTML = `<div class="sell">
+    <div class="modes" role="group" aria-label="ประเภทเอกสาร">
+      <button type="button" data-mode="sale">บิลขาย</button>
+      <button type="button" data-mode="delivery">ใบส่งของ</button>
+      <button type="button" data-mode="quote">ใบเสนอราคา</button>
+      ${fromQuote ? `<span class="mut">เปิดบิลจากใบเสนอราคา <b>${esc(fromQuote.doc_no)}</b></span>` : ""}
+    </div>
     <div class="head">
       ${blist.length > 1 ? `<label>ขายในนามร้าน<select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}${b.vat_registered ? "" : " (ไม่จด VAT)"}</option>`).join("")}</select></label>` : ""}
       <div class="w2"><label>ลูกค้า [F4]</label><div class="row" style="gap:4px"><input id="cust" readonly style="flex:1"><button id="custBtn" class="auto">เลือก</button><button id="custClr" class="auto" title="ลูกค้าเงินสด">×</button></div></div>
-      ${select("ภาษี (VAT)", "vat_type", VAT_TYPES, s.vat_type, 'id="vat"')}
+      <label>ภาษี<select id="hasvat"><option value="yes">มี VAT</option><option value="no">ไม่มี VAT</option></select></label>
+      <label>คิด VAT แบบ<select id="vatkind"><option value="exclude">แยกนอก (บวก VAT เพิ่ม)</option><option value="include">รวมใน (ราคารวม VAT แล้ว)</option></select></label>
       ${select("ระดับราคา", "price_level", [1, 2, 3, 4, 5].map((n) => [n, "ราคาขาย " + n]), s.price_level, 'id="lvl"')}
       <label>เครดิต (วัน)<input id="credit" type="number" min="0" value="${s.credit_days}"></label>
       ${select("ประเภทเอกสาร", "doc_type", [["abb", "ใบกำกับอย่างย่อ (ABB)"], ["iv", "ใบกำกับภาษีเต็ม (IV)"]], s.doc_type, 'id="doctype"')}
@@ -102,7 +125,7 @@ export async function render(app) {
       <input id="auto" class="auto" placeholder="สแกนบาร์โค้ด หรือพิมพ์ชื่อ/รหัสสินค้า แล้ว Enter" autocomplete="off">
       <label style="display:flex;align-items:center;gap:6px">x [F3] จำนวน<input id="qty" class="qty" type="number" step="any" value="1"></label>
       <button id="hotBtn">[F7] สินค้าขายดี</button>
-      ${canEditBills && !editing ? '<button id="editOld">เปิดบิลเดิมเพื่อแก้ไข</button>' : ""}
+      ${!editing && !fromQuote ? '<button id="editOld">เปิดเอกสารเดิม</button>' : ""}
       <span class="mut" id="count"></span>
     </div>
     <div class="lines"><table><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th class="n">จำนวน</th><th>หน่วย</th><th class="n">ราคาก่อนลด</th><th class="n">ส่วนลด % [F8]</th><th class="n">ราคาหลังลด</th><th class="n">จำนวนเงิน</th><th>หมายเหตุ</th><th class="n">คงเหลือ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -343,12 +366,54 @@ export async function render(app) {
     const bad = s.lines.find((l) => !(Number(l.qty) > 0));
     if (bad) return toast("จำนวนต้องมากกว่า 0", "err");
     const t = totals();
+    const docBody = () => ({
+      mode: s.mode,
+      from_quote: fromQuote?.id,
+      branch: sellBranch,
+      customer: s.customer?.id || "",
+      customer_name: s.customer_name,
+      vat_type: s.vat_type,
+      price_level: s.price_level,
+      credit_days: s.credit_days,
+      doc_type: s.doc_type,
+      po_no: s.po_no,
+      comment: s.comment,
+      discount_pct: s.discount_pct,
+      discount_cash: s.discount_cash,
+      charge_pct: s.charge_pct,
+      replaces: editing?.id,
+      doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
+      date: $("#billdate")?.value ? new Date($("#billdate").value).toISOString() : undefined,
+      lines: s.lines.map((l) =>
+        l.kind === "text"
+          ? { kind: "text", name: l.name, unit: l.unit, qty: Number(l.qty), price: Number(l.price), vat: l.vat !== false, note: l.note }
+          : { kind: "product", product: l.product.id, unit: l.unit, qty: Number(l.qty), price: Number(l.price), disc_pct: Number(l.disc_pct) || 0, note: l.note }
+      ),
+    });
+    if (s.mode === "delivery" && !s.customer && (!s.customer_name || s.customer_name === "เงินสด")) return toast("ใบส่งของต้องเลือกลูกค้า (F4)", "err");
+    if (s.mode === "quote") {
+      const qr = await dialog({
+        title: `บันทึกใบเสนอราคา ${fm(t.total)} บาท`,
+        body: `<label>ยืนราคา (วัน)<input id="vd" type="number" min="1" value="30" autofocus></label>
+          ${select("พิมพ์", "print", [["quote", "ใบเสนอราคา A4"], ["none", "ไม่พิมพ์"]], "quote", 'id="pr"')}`,
+        buttons: [{ label: "กลับไปแก้ไข", value: null }, { label: "บันทึก", value: "ok", cls: "p", submit: true }],
+        onSubmit: async (dlg) => {
+          const res = await api("/pos/sales", { method: "POST", body: { ...docBody(), valid_days: Number($("#vd", dlg).value) || 30 } });
+          return { res, print: $("#pr", dlg).value };
+        },
+      });
+      if (!qr) return autoEl.focus();
+      toast(`บันทึกใบเสนอราคา ${qr.res.doc_no} แล้ว`, "ok");
+      if (qr.print !== "none") await printSale(qr.res.id, "invoice");
+      return afterSave();
+    }
+    const delivery = s.mode === "delivery";
     const pay = await dialog({
       title: `รับชำระเงิน ${fm(t.total)} บาท`,
-      body: `${select("วิธีชำระ", "pay_method", PAY_METHODS, s.credit_days ? "credit" : "cash", 'id="pm"')}
+      body: `${select("วิธีชำระ", "pay_method", PAY_METHODS, s.credit_days || delivery ? "credit" : "cash", 'id="pm"')}
         <label>รับเงิน<input id="recv" type="number" step="any" min="0" value="${t.total}" style="font-size:28px" autofocus></label>
         <div style="font-size:24px">เงินทอน <b id="chg">0.00</b></div>
-        <div class="g2">${select("พิมพ์", "print", [["receipt", "ใบเสร็จ (เครื่องพิมพ์สลิป)"], ["invoice", "ใบกำกับภาษี A4"], ["none", "ไม่พิมพ์"]], s.doc_type === "iv" ? "invoice" : "receipt", 'id="pr"')}
+        <div class="g2">${select("พิมพ์", "print", [["receipt", "ใบเสร็จ (เครื่องพิมพ์สลิป)"], ["invoice", "ใบกำกับภาษี A4"], ["none", "ไม่พิมพ์"]], s.doc_type === "iv" || delivery ? "invoice" : "receipt", 'id="pr"')}
         ${select("ขนาดสลิป", "paper", [["80", "80 มม."], ["58", "58 มม."]], paper.get(), 'id="pp"')}</div>`,
       buttons: [{ label: "กลับไปแก้ไข", value: null }, { label: "บันทึก (Enter)", value: "ok", cls: "p", submit: true }],
       onOpen(dlg) {
@@ -369,30 +434,7 @@ export async function render(app) {
           return false;
         }
         paper.set($("#pp", dlg).value);
-        const body = {
-          branch: sellBranch,
-          customer: s.customer?.id || "",
-          customer_name: s.customer_name,
-          vat_type: s.vat_type,
-          price_level: s.price_level,
-          credit_days: s.credit_days,
-          doc_type: s.doc_type,
-          po_no: s.po_no,
-          comment: s.comment,
-          discount_pct: s.discount_pct,
-          discount_cash: s.discount_cash,
-          charge_pct: s.charge_pct,
-          pay_method,
-          cash_received,
-          replaces: editing?.id,
-          doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
-          date: $("#billdate")?.value ? new Date($("#billdate").value).toISOString() : undefined,
-          lines: s.lines.map((l) =>
-            l.kind === "text"
-              ? { kind: "text", name: l.name, unit: l.unit, qty: Number(l.qty), price: Number(l.price), vat: l.vat !== false, note: l.note }
-              : { kind: "product", product: l.product.id, unit: l.unit, qty: Number(l.qty), price: Number(l.price), disc_pct: Number(l.disc_pct) || 0, note: l.note }
-          ),
-        };
+        const body = { ...docBody(), pay_method, cash_received };
         const res = await api("/pos/sales", { method: "POST", body });
         return { res, print: $("#pr", dlg).value };
       },
@@ -400,12 +442,20 @@ export async function render(app) {
     if (!pay) return autoEl.focus();
     toast(`บันทึกบิล ${pay.res.doc_no} แล้ว${pay.res.change ? " เงินทอน " + fm(pay.res.change) : ""}`, "ok");
     if (pay.print !== "none") await printSale(pay.res.id, pay.print);
+    afterSave();
+  }
+
+  function afterSave() {
     localStorage.removeItem(DRAFT_KEY);
+    if (fromQuote) {
+      location.hash = "#/sell";
+      return;
+    }
     if (editing) {
       location.hash = "#/sales";
       return;
     }
-    s = blank();
+    s = Object.assign(blank(), { mode: s.mode }); // keep making the same kind of document
     $("#autono").checked = true;
     $("#docno").disabled = true;
     $("#docno").value = "";
@@ -416,7 +466,8 @@ export async function render(app) {
 
   function resetHeader() {
     $("#cust").value = s.customer_name;
-    $("#vat").value = s.vat_type;
+    paintVat();
+    paintMode();
     $("#lvl").value = s.price_level;
     $("#credit").value = s.credit_days;
     $("#doctype").value = s.doc_type;
@@ -468,28 +519,69 @@ export async function render(app) {
   });
   $("#custBtn").addEventListener("click", chooseCustomer);
   $("#custClr").addEventListener("click", () => setCustomer(null));
+  // open an earlier document by number: edit a bill (with the right), edit a quotation or turn it into a bill
   $("#editOld")?.addEventListener("click", async () => {
-    const no = await dialog({
-      title: "เปิดบิลเดิมเพื่อแก้ไข",
-      body: `<label>เลขที่บิล<input id="eno" required autofocus placeholder="เช่น IV691207-001"></label>`,
+    const rec = await dialog({
+      title: "เปิดเอกสารเดิม",
+      body: `<label>เลขที่บิล / ใบส่งของ / ใบเสนอราคา<input id="eno" required autofocus placeholder="เช่น IV691207-001, QT691208-003"></label>`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "เปิด", cls: "p", submit: true }],
       async onSubmit(dlg) {
-        const sale = await col("sales").first(`doc_no = ${q($("#eno", dlg).value.trim())} && status = "active"`);
-        if (!sale) { toast("ไม่พบบิลนี้ (หรือถูกยกเลิก/แก้ไขไปแล้ว)", "err"); return false; }
-        return sale.id;
+        const doc = await col("sales").first(`doc_no = ${q($("#eno", dlg).value.trim())} && (status = "active" || status = "quote")`);
+        if (!doc) { toast("ไม่พบเอกสารนี้ (หรือถูกยกเลิก แก้ไข หรือใช้ไปแล้ว)", "err"); return false; }
+        if (doc.status !== "quote" && !canEditBills) { toast("ไม่มีสิทธิ์แก้ไขบิล", "err"); return false; }
+        return doc;
       },
     });
-    if (no) location.hash = `#/sell?edit=${no}`;
+    if (!rec) return;
+    if (rec.status !== "quote") return (location.hash = `#/sell?edit=${rec.id}`);
+    const how = await dialog({
+      title: `ใบเสนอราคา ${rec.doc_no}`,
+      body: `<p>${esc(rec.customer_name)} · ${fm(rec.total)} บาท</p>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "แก้ไขใบเสนอราคา", value: "edit" }, { label: "เปิดเป็นบิลขาย / ใบส่งของ", value: "bill", cls: "p" }],
+    });
+    if (how === "edit") location.hash = `#/sell?edit=${rec.id}`;
+    if (how === "bill") location.hash = `#/sell?quote=${rec.id}`;
   });
-  $("#vat").addEventListener("change", (e) => { s.vat_type = e.target.value; paintTotals(); });
+  // VAT: none, or included in prices / added on top
+  let lastKind = s.vat_type === "none" ? (settings.default_vat_type === "exclude" ? "exclude" : "include") : s.vat_type;
+  function paintVat() {
+    $("#hasvat").value = s.vat_type === "none" ? "no" : "yes";
+    if (s.vat_type !== "none") lastKind = s.vat_type;
+    $("#vatkind").value = lastKind;
+    $("#vatkind").disabled = s.vat_type === "none" || $("#hasvat").disabled;
+  }
+  $("#hasvat").addEventListener("change", (e) => { s.vat_type = e.target.value === "yes" ? lastKind : "none"; paintVat(); paintTotals(); saveDraft(); });
+  $("#vatkind").addEventListener("change", (e) => { s.vat_type = e.target.value; paintVat(); paintTotals(); saveDraft(); });
+  // document kind: sale bill, delivery note, quotation
+  const MODE_TEXT = { sale: "บิลขาย", delivery: "ใบส่งของ", quote: "ใบเสนอราคา" };
+  function paintMode() {
+    $$(".sell .modes button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.mode === s.mode);
+      b.disabled = !!editing && b.dataset.mode !== s.mode; // an edited document keeps its kind
+    });
+    $("#doctype").closest("label").style.visibility = s.mode === "sale" ? "" : "hidden";
+    $("#saveBtn").textContent = s.mode === "quote" ? "[F9] บันทึกใบเสนอราคา" : s.mode === "delivery" ? "[F9] บันทึกใบส่งของ" : "[F9] บันทึก";
+    $(".sell .head").classList.toggle("quote", s.mode === "quote");
+  }
+  $$(".sell .modes button").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (b.disabled) return;
+      s.mode = b.dataset.mode;
+      if (s.mode === "delivery" && !s.credit_days && s.customer?.credit_days) s.credit_days = s.customer.credit_days;
+      paintMode();
+      saveDraft();
+    })
+  );
   // which shop sells: its stock, VAT registration and bill type
   let vatForced = false;
   async function applyShop() {
     const shop = blist.find((b) => b.id === sellBranch);
     const noVat = shop && shop.vat_registered === false;
-    if (noVat) { s.vat_type = "none"; $("#vat").value = "none"; vatForced = true; }
-    else if (vatForced) { s.vat_type = settings.default_vat_type || "include"; $("#vat").value = s.vat_type; vatForced = false; }
-    $("#vat").disabled = noVat;
+    if (noVat) { s.vat_type = "none"; vatForced = true; }
+    else if (vatForced) { s.vat_type = settings.default_vat_type || "include"; vatForced = false; }
+    $("#hasvat").disabled = noVat;
+    paintVat();
+    paintTotals();
     $("#doctype").disabled = noVat;
     $(".sell .head").classList.toggle("other-shop", sellBranch !== ownId);
     if ($("#shop")) $("#shop").title = sellBranch !== ownId ? "บิลนี้เป็นยอดขายและตัดสต็อกของร้าน " + (shop?.name || "") : "";

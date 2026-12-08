@@ -52,10 +52,13 @@ routerAdd(
     const manager = pos.isManager(auth);
     const lines = Array.isArray(body.lines) ? body.lines : [];
     if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
+    // what the sell screen makes: a sale bill, a delivery note (both cut stock) or a quotation (no stock)
+    const mode = ["sale", "delivery", "quote"].includes(body.mode) ? body.mode : "sale";
+    const isQuote = mode === "quote";
     // managers, and staff given the right, may edit bills and set the bill's date/time
     const canEditBills = manager || auth.getBool("can_edit_bills");
-    if (body.replaces && !canEditBills) throw new ForbiddenError("ไม่มีสิทธิ์แก้ไขบิล");
-    if (body.date && !canEditBills) throw new ForbiddenError("ไม่มีสิทธิ์ลงวันที่บิล");
+    if (body.replaces && !canEditBills && !isQuote) throw new ForbiddenError("ไม่มีสิทธิ์แก้ไขบิล");
+    if (body.date && !canEditBills && !isQuote) throw new ForbiddenError("ไม่มีสิทธิ์ลงวันที่บิล");
 
     let result = null;
     $app.runInTransaction((tx) => {
@@ -72,7 +75,7 @@ routerAdd(
       let old = null;
       if (body.replaces) {
         old = tx.findRecordById("sales", body.replaces);
-        if (old.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกหรือแก้ไขไปแล้ว");
+        if (old.getString("status") !== (isQuote ? "quote" : "active")) throw new BadRequestError("เอกสารนี้ถูกยกเลิก แก้ไข หรือใช้ไปแล้ว");
         pos.reverseMoves(tx, "sales", old.id, "sale_void", auth.id);
         old.set("status", "replaced");
         tx.save(old);
@@ -121,12 +124,19 @@ routerAdd(
 
       const totals = pos.billTotals(built, { discount_pct: body.discount_pct, discount_cash: body.discount_cash, charge_pct: body.charge_pct, vat_type: vatType, vat_rate: cfg.vatRate });
 
-      const docType = !vatShop ? "sale_cash" : body.doc_type === "iv" ? "sale_iv" : "sale_abb";
+      const docType = isQuote ? "quote" : mode === "delivery" ? "sale_do" : !vatShop ? "sale_cash" : body.doc_type === "iv" ? "sale_iv" : "sale_abb";
+      if (mode === "delivery" && !customer && !String(body.customer_name || "").trim()) throw new BadRequestError("ใบส่งของต้องมีชื่อลูกค้า");
+      // a quotation turned into a bill
+      let quote = null;
+      if (body.from_quote && !isQuote) {
+        quote = tx.findRecordById("sales", body.from_quote);
+        if (quote.getString("status") !== "quote") throw new BadRequestError("ใบเสนอราคานี้ถูกใช้หรือยกเลิกไปแล้ว");
+      }
       // bill number: automatic, or typed by the user (like the "Auto" box in SabuySoft)
       const manualNo = String(body.doc_no || "").trim().slice(0, 40);
       let docNo;
       if (manualNo && (!old || manualNo !== old.getString("doc_no"))) {
-        const dup = tx.findRecordsByFilter("sales", "doc_no = {:n} && status = 'active'", "", 1, 0, { n: manualNo });
+        const dup = tx.findRecordsByFilter("sales", "doc_no = {:n} && (status = 'active' || status = 'quote')", "", 1, 0, { n: manualNo });
         if (dup.length) throw new BadRequestError("เลขที่บิล " + manualNo + " มีอยู่แล้ว");
         docNo = manualNo;
       } else {
@@ -134,13 +144,13 @@ routerAdd(
       }
 
       // open shift of this cashier, if any
-      const shifts = tx.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "-opened_at", 1, 0, { u: auth.id });
+      const shifts = isQuote ? [] : tx.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "-opened_at", 1, 0, { u: auth.id });
 
       const sale = new Record(tx.findCollectionByNameOrId("sales"));
       const payMethod = ["cash", "transfer", "credit", "cheque", "card"].includes(body.pay_method) ? body.pay_method : "cash";
       const creditDays = parseInt(body.credit_days || (customer && customer.getInt("credit_days")) || 0);
       const cashReceived = pos.num(body.cash_received, totals.total);
-      if (payMethod === "cash" && cashReceived < totals.total) throw new BadRequestError("รับเงินน้อยกว่ายอดรวม");
+      if (!isQuote && payMethod === "cash" && cashReceived < totals.total) throw new BadRequestError("รับเงินน้อยกว่ายอดรวม");
       sale.load({
         branch,
         ordered_from: orderedFrom,
@@ -155,7 +165,11 @@ routerAdd(
         vat_rate: cfg.vatRate,
         price_level: level,
         credit_days: creditDays,
-        due_date: creditDays ? new Date(new Date(when).getTime() + creditDays * 86400000).toISOString() : "",
+        // a quotation's due_date is the date it is valid until
+        due_date: isQuote
+          ? new Date(new Date(when).getTime() + (parseInt(body.valid_days) || 30) * 86400000).toISOString()
+          : creditDays ? new Date(new Date(when).getTime() + creditDays * 86400000).toISOString() : "",
+        from_quote: quote ? quote.id : old ? old.getString("from_quote") : "",
         po_no: String(body.po_no || ""),
         comment: String(body.comment || ""),
         subtotal: totals.subtotal,
@@ -167,11 +181,11 @@ routerAdd(
         vat_amt: totals.vat_amt,
         total: totals.total,
         pay_method: payMethod,
-        cash_received: payMethod === "cash" ? cashReceived : 0,
-        change: payMethod === "cash" ? pos.r2(cashReceived - totals.total) : 0,
-        paid: payMethod !== "credit",
-        paid_amt: payMethod !== "credit" ? totals.total : 0,
-        status: "active",
+        cash_received: !isQuote && payMethod === "cash" ? cashReceived : 0,
+        change: !isQuote && payMethod === "cash" ? pos.r2(cashReceived - totals.total) : 0,
+        paid: !isQuote && payMethod !== "credit",
+        paid_amt: !isQuote && payMethod !== "credit" ? totals.total : 0,
+        status: isQuote ? "quote" : "active",
         edit_count: old ? old.getInt("edit_count") + 1 : 0,
       });
       tx.save(sale);
@@ -180,7 +194,9 @@ routerAdd(
       const itemsCol = tx.findCollectionByNameOrId("sale_items");
       built.forEach((l, i) => {
         let cost = 0;
-        if (l.kind === "product") {
+        if (l.kind === "product" && isQuote) {
+          cost = pos.r2(l.base_qty * (l.product.getFloat("last_buy_cost") || l.product.getFloat("std_cost"))); // estimate only
+        } else if (l.kind === "product") {
           cost = pos.consume(tx, l.product, l.base_qty, { branch, type: "sale", ref_collection: "sales", ref_id: sale.id, doc_no: docNo, user: auth.id }, cfg.allowNegative);
         }
         costTotal += cost;
@@ -195,6 +211,11 @@ routerAdd(
       sale.set("cost_total", pos.r2(costTotal));
       sale.set("profit", pos.r2(totals.before_vat - costTotal));
       tx.save(sale);
+      if (quote) {
+        quote.set("status", "quote_used");
+        quote.set("comment", (quote.getString("comment") ? quote.getString("comment") + " · " : "") + "เปิดบิล " + docNo);
+        tx.save(quote);
+      }
       result = { id: sale.id, doc_no: docNo, total: totals.total, change: sale.getFloat("change") };
     });
     return e.json(200, result);
@@ -212,7 +233,7 @@ routerAdd(
     const body = e.requestInfo().body || {};
     $app.runInTransaction((tx) => {
       const sale = tx.findRecordById("sales", id);
-      if (sale.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกไปแล้ว");
+      if (!["active", "quote"].includes(sale.getString("status"))) throw new BadRequestError("บิลนี้ถูกยกเลิกไปแล้ว");
       pos.reverseMoves(tx, "sales", sale.id, "sale_void", e.auth.id);
       sale.set("status", "void");
       sale.set("void_reason", String(body.reason || ""));
