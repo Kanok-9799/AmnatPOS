@@ -33,7 +33,7 @@ function getSettings(app) {
 }
 
 // ---------- document numbers: e.g. IV691207-001 (Thai year) ----------
-const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", purchase: "RC", adjust: "AJ", transfer: "TR" };
+const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", purchase: "RC", adjust: "AJ", transfer: "TR", loan: "LN" };
 
 function nextDocNo(app, docType, branchId, when) {
   const t = new Date((when ? new Date(when).getTime() : Date.now()) + TH_OFFSET_MS);
@@ -221,15 +221,17 @@ function addLot(app, product, qty, unitCost, p) {
 }
 
 // Move stock from one branch to another, keeping each lot's cost and date (FIFO order).
+// p: { doc_no, user, note, allowNegative, outType?, inType?, source?, ref_collection?, ref_id? }
 function transfer(app, product, qty, fromBranch, toBranch, p) {
   if (fromBranch === toBranch) throw new BadRequestError("สาขาต้นทางและปลายทางต้องไม่ซ้ำกัน");
   const pieces = [];
-  const ctx = { branch: fromBranch, type: "transfer_out", doc_no: p.doc_no, user: p.user, note: p.note || "" };
+  const ref = { ref_collection: p.ref_collection || "", ref_id: p.ref_id || "" };
+  const ctx = Object.assign({ branch: fromBranch, type: p.outType || "transfer_out", doc_no: p.doc_no, user: p.user, note: p.note || "" }, ref);
   const cost = consume(app, product, qty, ctx, p.allowNegative, pieces);
   for (const pc of pieces) {
     addLot(app, product, pc.qty, pc.unit_cost, {
-      branch: toBranch, source: "transfer", doc_no: p.doc_no, date: pc.date || undefined, vat_pct: pc.vat_pct,
-      moveType: "transfer_in", user: p.user, note: p.note || "",
+      branch: toBranch, source: p.source || "transfer", source_id: ref.ref_id, doc_no: p.doc_no, date: pc.date || undefined, vat_pct: pc.vat_pct,
+      moveType: p.inType || "transfer_in", ref_collection: ref.ref_collection, user: p.user, note: p.note || "",
     });
   }
   return cost;

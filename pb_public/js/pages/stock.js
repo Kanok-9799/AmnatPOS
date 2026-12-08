@@ -8,6 +8,7 @@ const MOVE_TYPES = {
   opening: "ยอดยกมา", sale: "ขาย", sale_void: "ยกเลิกขาย", purchase: "ซื้อ", purchase_void: "ยกเลิกซื้อ",
   adjust: "ปรับปรุง", count: "ตรวจนับ", produce_in: "ผลิตได้", produce_out: "ใช้ผลิต", return_in: "รับคืน", return_out: "ส่งคืน",
   transfer_in: "รับโอน", transfer_out: "โอนออก",
+  loan_out: "ให้ยืม", loan_in: "รับของยืม", loan_back_out: "คืนของยืม", loan_back_in: "รับคืนของยืม",
 };
 
 export async function render(app) {

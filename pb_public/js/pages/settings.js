@@ -9,6 +9,7 @@ const DOC_TYPES = [
   ["purchase", "ซื้อ: ใบรับสินค้า", "RC"],
   ["adjust", "ปรับปรุงสต็อก", "AJ"],
   ["transfer", "โอนสินค้าระหว่างสาขา", "TR"],
+  ["loan", "ใบยืมสินค้า", "LN"],
 ];
 
 export async function render(app) {

@@ -18,6 +18,7 @@ const MENU = [
   { t: "คลังสินค้า", items: [
     { h: "#/stock", t: "ดูคลังสินค้า / ปรับปรุง / ตรวจนับ" },
     { h: "#/transfer", t: "โอนสินค้าระหว่างสาขา" },
+    { h: "#/loans", t: "ยืมสินค้าข้ามร้าน/สาขา" },
     { h: "#/moves", t: "ความเคลื่อนไหวสินค้า (Stock Card)", m: true },
   ] },
   { t: "ข้อมูล", items: [
@@ -51,6 +52,8 @@ const ROUTES = {
   "/purchases": () => import("./pages/buy.js").then((m) => ({ render: m.renderList })),
   "/stock": () => import("./pages/stock.js"),
   "/moves": () => import("./pages/stock.js").then((m) => ({ render: m.renderMoves })),
+  "/loans": () => import("./pages/loans.js"),
+  "/loan-new": () => import("./pages/loans.js").then((m) => ({ render: m.renderNew })),
   "/transfer": () => import("./pages/stock.js").then((m) => ({ render: m.renderTransfer })),
   "/products": () => import("./pages/products.js"),
   "/masters": () => import("./pages/masters.js"),
