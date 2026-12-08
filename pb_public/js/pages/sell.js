@@ -35,6 +35,8 @@ export async function render(app) {
     discount_pct: 0,
     discount_cash: 0,
     charge_pct: 0,
+    bill_tax_id: "", bill_rd_branch: "", bill_address: "", bill_tel: "",
+    ship_address: "", ship_contact: "", ship_tel: "", ship_date: "", ship_note: "",
     lines: [],
   });
   const MODE_OF = (rec) => (rec.status === "quote" ? "quote" : rec.doc_type === "sale_do" ? "delivery" : "sale");
@@ -56,12 +58,14 @@ export async function render(app) {
       charge_pct: rec.charge_pct,
       lines: [],
     };
+    for (const k of ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_note"]) d[k] = rec[k] || "";
+    d.ship_date = (rec.ship_date || "").slice(0, 10);
     for (const it of items) {
       if (it.kind === "text") {
         d.lines.push({ kind: "text", name: it.name, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: 0, vat: it.vat, note: it.note });
       } else if (it.expand?.product) {
         const units = await loadUnits(it.product);
-        d.lines.push({ kind: "product", product: it.expand.product, units, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, note: it.note });
+        d.lines.push({ kind: "product", product: it.expand.product, units, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, note: it.note, dec: !!it.expand.product.allow_decimal || it.qty % 1 !== 0 });
       }
     }
     return d;
@@ -100,54 +104,109 @@ export async function render(app) {
   const shopChoices = editing ? blist.filter((b) => b.id === editing.branch) : blist.filter((b) => auth.isManager || b.id === ownId || (auth.user?.can_cross_shop && b.vat_registered));
   let sellBranch = (editing && editing.branch) || (shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId);
 
-  app.innerHTML = `<div class="sell">
-    <div class="modes" role="group" aria-label="ประเภทเอกสาร">
-      <button type="button" data-mode="sale">บิลขาย</button>
-      <button type="button" data-mode="delivery">ใบส่งของ</button>
-      <button type="button" data-mode="quote">ใบเสนอราคา</button>
-      ${fromQuote ? `<span class="mut">เปิดบิลจากใบเสนอราคา <b>${esc(fromQuote.doc_no)}</b></span>` : ""}
+  // SabuySoft layout: tabs Detail 1/2/3, pink header, yellow Auto Input, colored grid, buttons, black total + summary panel
+  const showCost = auth.isManager; // ราคาซื้อล่าสุด column: managers only
+  app.innerHTML = `<div class="sell ss">
+    <div class="tabsbar">
+      <div class="tabs" role="tablist">
+        <button type="button" data-tab="1" class="on">Detail 1</button>
+        <button type="button" data-tab="2">Detail 2</button>
+        <button type="button" data-tab="3">Detail 3 (ส่งของ)</button>
+      </div>
+      <div class="modes" role="group" aria-label="ประเภทเอกสาร">
+        <button type="button" data-mode="sale">บิลขาย</button>
+        <button type="button" data-mode="delivery">ใบส่งของ</button>
+        <button type="button" data-mode="quote">ใบเสนอราคา</button>
+        ${fromQuote ? `<span class="mut">เปิดบิลจากใบเสนอราคา <b>${esc(fromQuote.doc_no)}</b></span>` : ""}
+        ${editing ? `<span class="mut">กำลังแก้ไข <b>${esc(editing.doc_no)}</b></span>` : ""}
+      </div>
+      <button type="button" id="hotBtn" class="hotbtn">[F7] Show<br>Hot Product</button>
     </div>
-    <div class="head">
-      ${blist.length > 1 ? `<label>ขายในนามร้าน<select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>` : ""}
-      <div class="w2"><label>ลูกค้า [F4]</label><div class="row" style="gap:4px"><input id="cust" readonly style="flex:1"><button id="custBtn" class="auto">เลือก</button><button id="custClr" class="auto" title="ลูกค้าเงินสด">×</button></div></div>
-      <label>ภาษี<select id="hasvat"><option value="yes">มี VAT</option><option value="no">ไม่มี VAT</option></select></label>
-      <label>คิด VAT แบบ<select id="vatkind"><option value="exclude">แยกนอก (บวก VAT เพิ่ม)</option><option value="include">รวมใน (ราคารวม VAT แล้ว)</option></select></label>
-      ${select("ระดับราคา", "price_level", [1, 2, 3, 4, 5].map((n) => [n, "ราคาขาย " + n]), s.price_level, 'id="lvl"')}
-      <label>เครดิต (วัน)<input id="credit" type="number" min="0" value="${s.credit_days}"></label>
-      ${select("ประเภทเอกสาร", "doc_type", [["abb", "ใบกำกับอย่างย่อ (ABB)"], ["iv", "ใบกำกับภาษีเต็ม (IV)"]], s.doc_type, 'id="doctype"')}
-      <label>เลขที่ PO<input id="po" value="${esc(s.po_no)}"></label>
-      ${canEditBills ? `<label>วันที่/เวลาบิล<input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" title="เว้นว่าง = เวลาตอนกดบันทึก"></label>` : ""}
-      <div><label>${editing ? "กำลังแก้ไขบิล" : "เลขที่บิล"} <span style="float:right"><input type="checkbox" id="autono" ${editing ? "" : "checked"} style="width:auto;display:inline"> Auto</span></label><input id="docno" value="${editing ? esc(editing.doc_no) : ""}" placeholder="อัตโนมัติ" ${editing ? "" : "disabled"}></div>
-      <label class="w3">หมายเหตุ<input id="comment" value="${esc(s.comment)}"></label>
+    <div class="panes">
+      <div class="head pane" data-pane="1">
+        <button type="button" id="custCodeBtn" class="custcode">[F4] Barcode<br>ลูกค้า</button>
+        <button type="button" id="custBtn" class="custbtn">Customer</button>
+        <div class="c-name"><label>ลูกค้า <a href="#" id="custClr" class="mut" title="กลับเป็นลูกค้าเงินสด">(เงินสด)</a></label><input id="cust" class="blue"></div>
+        <div class="c-point"><input id="point" value="0.00 Point" disabled></div>
+        <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
+          <div class="row"><select id="doctype" title="ประเภทบิล"><option value="abb">ABB</option><option value="iv">IV</option></select><input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" placeholder="อัตโนมัติ" ${editing ? "" : "disabled"}></div></div>
+        <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
+        <div class="c-shop">${blist.length > 1 ? `<label>ร้าน / สาขา</label><select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}</div>
+        <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
+        <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
+        <div class="c-cr"><label>Credit (วัน)</label><input id="credit" type="number" min="0" class="n" value="${s.credit_days}"></div>
+        <div class="c-pt"><label>Price Type (ราคาขาย)</label><select id="lvl">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">ราคาขาย ${n}</option>`).join("")}</select></div>
+        <div class="c-po"><label>PO (เลขที่ PO)</label><input id="po" value="${esc(s.po_no)}"></div>
+        <div class="c-cm"><label>Comment (หมายเหตุ)</label><input id="comment" value="${esc(s.comment)}"></div>
+        <div class="c-id"><label>ID</label><input id="recid" class="n pinkbox" disabled value="${editing ? editing.legacy_id || 0 : 0}"></div>
+        <div class="c-dn"><label>Doc No.</label><input id="refdoc" class="n pinkbox" disabled value="${fromQuote ? esc(fromQuote.doc_no) : editing?.from_quote ? "" : 0}"></div>
+      </div>
+      <div class="head pane d2" data-pane="2" hidden>
+        <div class="w2"><label>ชื่อลูกค้าบนบิล</label><input id="d2name"></div>
+        <div><label>เลขประจำตัวผู้เสียภาษี</label><input id="bill_tax_id" maxlength="20"></div>
+        <div><label>สาขา (สนญ./สาขาที่)</label><input id="bill_rd_branch" placeholder="สำนักงานใหญ่"></div>
+        <div><label>โทร</label><input id="bill_tel"></div>
+        <div class="w5"><label>ที่อยู่ (พิมพ์บนใบกำกับภาษี)</label><input id="bill_address"></div>
+      </div>
+      <div class="head pane d3" data-pane="3" hidden>
+        <div class="w2"><label>ที่อยู่ส่งของที่บันทึกไว้</label><select id="shipPick"><option value="">— เลือกจากที่อยู่ลูกค้า —</option></select></div>
+        <div><label>วันที่ส่ง</label><input id="ship_date" type="date"></div>
+        <div><label>ผู้ติดต่อ</label><input id="ship_contact"></div>
+        <div><label>โทร</label><input id="ship_tel"></div>
+        <div class="w3"><label>สถานที่ส่ง</label><input id="ship_address"></div>
+        <div class="w2"><label>หมายเหตุการส่ง (ทะเบียนรถ/คนขับ)</label><input id="ship_note"></div>
+      </div>
     </div>
     <div class="scan">
-      <b>Auto Input =&gt;</b>
-      <input id="auto" class="auto" placeholder="สแกนบาร์โค้ด หรือพิมพ์ชื่อ/รหัสสินค้า แล้ว Enter" autocomplete="off">
-      <label style="display:flex;align-items:center;gap:6px">x [F3] จำนวน<input id="qty" class="qty" type="number" step="any" value="1"></label>
-      <button id="hotBtn">[F7] สินค้าขายดี</button>
-      ${!editing && !fromQuote ? '<button id="editOld">เปิดเอกสารเดิม</button>' : ""}
-      <span class="mut" id="count"></span>
+      <span>Product (รายการสินค้า)</span>
+      <b>2] Auto Input =&gt;</b>
+      <input id="auto" class="auto" autocomplete="off" title="สแกนบาร์โค้ด หรือพิมพ์ชื่อ/รหัสสินค้า แล้ว Enter (พิมพ์ 5*รหัส = 5 ชิ้น)">
+      <button type="button" id="qtyBtn" class="brown">x [F3]จำนวน</button>
+      <input id="qty" class="qty n" type="number" step="any" value="1">
+      <button type="button" id="ldiscBtn" class="brown">[F8]ส่วนลด</button>
+      <input id="ldisc" class="qty n" type="number" step="any" min="0" max="100" value="0"><span>%</span>
+      <span class="count" id="count"></span>
     </div>
-    <div class="lines"><table><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th class="n">จำนวน</th><th>หน่วย</th><th class="n">ราคาก่อนลด</th><th class="n">ส่วนลด % [F8]</th><th class="n">ราคาหลังลด</th><th class="n">จำนวนเงิน</th><th>หมายเหตุ</th><th class="n">คงเหลือ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
-    <div class="foot">
-      <div style="display:grid;grid-template-rows:auto 1fr;gap:6px">
-        <div class="actions">
-          <button id="addText">+ เพิ่มค่าบริการ / ค่ารถ</button>
-          <button id="lastPrice">ราคาขายล่าสุด</button>
-          <button id="clearBtn" class="d">ล้างหน้าขาย</button>
-          ${editing ? `<a href="#/sales" class="mut" style="align-self:center">ออกจากการแก้ไข</a>` : ""}
+    <div class="lines"><table><thead><tr>
+      <th>ลำดับ</th><th>ID</th><th>รหัสสินค้า</th><th>Barcode</th><th>ชื่อสินค้า</th><th class="n">จำนวนขาย</th><th>หน่วย</th>
+      <th class="n">ราคาก่อนลด</th><th class="n">ส่วนลด %</th><th class="n">ราคาหลังลด</th><th class="n">จำนวนเงิน</th><th>หมายเหตุ</th>
+      <th>จำนวนเป็นทศนิยมได้</th><th class="n">Stock</th>${showCost ? '<th class="n">ราคาซื้อล่าสุด ก่อน Vat</th>' : ""}
+    </tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="bottom">
+      <div class="left">
+        <div class="btnrow">
+          <button type="button" id="addBtn" class="ic"><i class="g">+</i> Add (เพิ่มสินค้า)</button>
+          <button type="button" id="addText" class="ic"><i class="g">+</i> Add Service</button>
+          <button type="button" id="editBtn" class="ic"><i>✎</i> Edit</button>
+          <button type="button" id="delBtn" class="ic"><i class="r">✕</i> Delete</button>
+          <span class="box" id="units">0 Unit</span>
+          <span class="box">0 Point</span>
+          <span class="sp"></span>
+          <button type="button" id="plusBtn" class="pm">+</button>
+          <button type="button" id="minusBtn" class="pm">-</button>
+        </div>
+        <div class="btnrow">
+          <button type="button" id="importBtn" class="ic"><i class="g">+</i> Import (นำเข้า)</button>
+          <button type="button" id="refreshBtn" class="orange">Refresh Stock</button>
+          <button type="button" id="lastPrice" class="pinkbtn">Last Sell Price</button>
+          <div class="status" id="status"></div>
         </div>
         <div class="bigtotal" id="big">0.00</div>
       </div>
-      <div class="sum">
-        <span>จำนวนเงิน</span><span class="v" id="t_sub">0.00</span>
-        <span>ส่วนลด %</span><input id="dpct" type="number" step="any" min="0" max="100" value="${s.discount_pct}">
-        <span>ส่วนลด เงินสด</span><input id="dcash" type="number" step="any" min="0" value="${s.discount_cash}">
-        <span>Service Charge %</span><input id="cpct" type="number" step="any" min="0" value="${s.charge_pct}">
-        <span>รวมเป็นเงิน</span><span class="v" id="t_bv">0.00</span>
-        <span>VAT <span id="t_rate"></span></span><span class="v" id="t_vat">0.00</span>
-        <div class="grand" id="t_total">0.00</div>
-        <div class="btns"><button id="saveBtn" class="p big">[F9] บันทึก</button><button id="cancelBtn" class="big">ยกเลิก</button></div>
+      <div class="right">
+        <div class="sum">
+          <span class="k">F11</span><span class="lb off">ลด Point</span><input value="0.00" disabled class="n blue"><span>Point</span><span class="v">0.00</span>
+          <span class="k"></span><span class="lb off w3">ส่วนลด Promotion</span><span class="v">0.00</span>
+          <span class="k"></span><span class="w3 c">จำนวนเงิน</span><span class="v" id="t_sub">0.00</span>
+          <span class="k">F10</span><span class="lb off w3">ส่วนลด Coupon</span><span class="v">0.00</span>
+          <span class="k">9)</span><span class="lb mag">ส่วนลด %</span><input id="dpct" class="n" type="number" step="any" min="0" max="100" value="${s.discount_pct}"><span>%</span><span class="v" id="t_dpct">0.00</span>
+          <span class="k">0)</span><span class="lb mag">ส่วนลด เงินสด</span><input id="dcash" class="n" type="number" step="any" min="0" value="${s.discount_cash}"><span></span><span class="v" id="t_dcash">0.00</span>
+          <span class="k"></span><span>Service Charge</span><input id="cpct" class="n" type="number" step="any" min="0" value="${s.charge_pct}"><span>%</span><span class="v" id="t_chg">0.00</span>
+          <span class="k"></span><span class="c">รวมเป็นเงิน</span><button type="button" id="detailBtn" class="detail w2">Detail ...</button><span class="v" id="t_bv">0.00</span>
+          <span class="k">Z)</span><span>VAT</span><input id="t_rate" class="n" disabled><span>%</span><span class="v" id="t_vat">0.00</span>
+          <span class="grandlb">รวมทั้งสิ้น</span><div class="grand" id="t_total">0.00</div>
+        </div>
+        <div class="btns"><button type="button" id="saveBtn" class="okbtn">[F9] OK (Save)</button><button type="button" id="cancelBtn" class="cancelbtn">Cancel</button></div>
       </div>
     </div>
   </div>`;
@@ -184,50 +243,69 @@ export async function render(app) {
     let vat = 0, before = gross, total = gross;
     if (s.vat_type === "exclude") { vat = r2((vatable * rate) / 100); total = r2(gross + vat); }
     else if (s.vat_type === "include") { vat = r2((vatable * rate) / (100 + rate)); before = r2(gross - vat); }
-    return { subtotal, discount, charge, before, vat, total, rate };
+    const dpctAmt = r2((subtotal * (Number(s.discount_pct) || 0)) / 100);
+    return { subtotal, discount, dpctAmt, dcash: r2(Number(s.discount_cash) || 0), charge, before, vat, total, rate };
   }
 
   function paintTotals() {
     const t = totals();
     $("#t_sub").textContent = fm(t.subtotal);
+    $("#t_dpct").textContent = fm(t.dpctAmt);
+    $("#t_dcash").textContent = fm(t.dcash);
+    $("#t_chg").textContent = fm(t.charge);
     $("#t_bv").textContent = fm(t.before);
     $("#t_vat").textContent = fm(t.vat);
-    $("#t_rate").textContent = s.vat_type === "none" ? "(ไม่คิด)" : `${t.rate}%`;
+    $("#t_rate").value = s.vat_type === "none" ? "0.00" : fm(t.rate);
     $("#t_total").textContent = fm(t.total);
     $("#big").textContent = fm(t.total);
     $("#count").textContent = `${s.lines.length} รายการ`;
+    $("#units").textContent = `${fq(s.lines.reduce((a, l) => a + (Number(l.qty) || 0), 0))} Unit`;
     saveDraft();
   }
 
+  let selIdx = -1; // selected grid row (Edit, Delete, +, -)
+  const unitOf = (l) => (l.kind === "product" && l.unit !== l.product.unit ? l.units.find((u) => u.name === l.unit) : null);
   function paintRows(focusIndex) {
+    if (selIdx >= s.lines.length) selIdx = s.lines.length - 1;
     rowsEl.innerHTML = s.lines
       .map((l, i) => {
         const c = lineCalc(l);
         const isP = l.kind === "product";
+        const u = unitOf(l);
         const unitSel = isP
           ? `<select data-f="unit" data-i="${i}">${[{ name: l.product.unit, factor: 1 }, ...l.units]
-              .map((u) => `<option ${u.name === l.unit ? "selected" : ""}>${esc(u.name)}</option>`)
+              .map((x) => `<option ${x.name === l.unit ? "selected" : ""}>${esc(x.name)}</option>`)
               .join("")}</select>`
           : `<input data-f="unit" data-i="${i}" value="${esc(l.unit || "")}" style="width:70px">`;
         const stock = isP ? (l.product.branch_qty ?? l.product.stock_qty) / factorOf(l) : null;
-        return `<tr>
-          <td>${i + 1}</td>
-          <td>${isP ? esc(l.product.code || l.product.barcode) : ""}</td>
-          <td>${isP ? esc(l.product.name) : `<input data-f="name" data-i="${i}" value="${esc(l.name)}">`}</td>
-          <td class="n"><input type="number" step="any" min="0" data-f="qty" data-i="${i}" value="${l.qty}" style="width:90px"></td>
+        const cost = isP ? (l.product.last_buy_cost || 0) * factorOf(l) : null;
+        return `<tr data-row="${i}" class="${i === selIdx ? "sel" : ""}">
+          <td class="n">${i + 1}</td>
+          <td class="n">${isP && l.product.legacy_pn ? l.product.legacy_pn.toLocaleString("en-US") : ""}</td>
+          <td>${isP ? esc(l.product.code || "") : ""}</td>
+          <td>${isP ? esc((u && u.barcode) || l.product.barcode || "") : ""}</td>
+          <td class="nm">${isP ? esc(l.product.name) : `<input data-f="name" data-i="${i}" value="${esc(l.name)}">`}</td>
+          <td class="n"><input type="number" step="${l.dec ? "any" : "1"}" min="0" data-f="qty" data-i="${i}" value="${Number(l.qty).toFixed(2)}" style="width:80px"></td>
           <td>${unitSel}</td>
-          <td class="n"><input type="number" step="any" min="0" data-f="price" data-i="${i}" value="${l.price}" style="width:100px"></td>
-          <td class="n disc"><input type="number" step="any" min="0" max="100" data-f="disc_pct" data-i="${i}" value="${l.disc_pct || 0}" style="width:70px" ${isP ? "" : "disabled"}></td>
-          <td class="n">${fm(c.price)}</td>
+          <td class="n"><input type="number" step="any" min="0" data-f="price" data-i="${i}" value="${Number(l.price).toFixed(2)}" style="width:90px"></td>
+          <td class="n disc"><input type="number" step="any" min="0" max="100" data-f="disc_pct" data-i="${i}" value="${Number(l.disc_pct || 0).toFixed(2)}" style="width:64px" ${isP ? "" : "disabled"}></td>
+          <td class="n after">${fm(c.price)}</td>
           <td class="n amt">${fm(c.amount)}</td>
-          <td><input data-f="note" data-i="${i}" value="${esc(l.note || "")}" style="width:120px"></td>
-          <td class="n stk ${isP && stock < l.qty ? "low" : ""}">${isP ? fq(stock) : ""}</td>
-          <td><button class="d" data-del="${i}" title="ลบรายการ">✕</button></td></tr>`;
+          <td><input data-f="note" data-i="${i}" value="${esc(l.note || "")}" style="width:110px"></td>
+          <td class="c">${isP ? `<input type="checkbox" data-f="dec" data-i="${i}" ${l.dec ? "checked" : ""}>` : ""}</td>
+          <td class="n stk ${isP && stock < l.qty ? "low" : ""}">${isP ? fm(stock) : ""}</td>
+          ${showCost ? `<td class="n">${isP ? fm(cost) : ""}</td>` : ""}</tr>`;
       })
       .join("");
     paintTotals();
-    if (focusIndex !== undefined) rowsEl.querySelector(`[data-i="${focusIndex}"][data-f="${focusIndex.f || "qty"}"]`)?.focus();
+    if (focusIndex !== undefined) rowsEl.querySelector(`[data-i="${focusIndex}"][data-f="qty"]`)?.focus();
   }
+  const status = (text) => ($("#status").textContent = text);
+  function selectRow(i) {
+    selIdx = i;
+    rowsEl.querySelectorAll("tr").forEach((tr) => tr.classList.toggle("sel", +tr.dataset.row === i));
+  }
+  const lineText = (l) => `${l.kind === "product" ? l.product.name : l.name} x ${fm(l.qty)} ${l.unit || ""}`;
 
   async function addProduct(product, unit, qty) {
     const [units, bq] = await Promise.all([loadUnits(product.id), sellBranch ? branchQty(product.id, sellBranch) : Promise.resolve(product.stock_qty)]);
@@ -235,14 +313,21 @@ export async function render(app) {
     const unitName = unit ? unit.name : product.unit;
     // same product + unit already on the bill: add qty (like the old program)
     const same = s.lines.find((l) => l.kind === "product" && l.product.id === product.id && l.unit === unitName);
+    const ldisc = Number($("#ldisc").value) || 0;
+    if (!product.allow_decimal && qty % 1 !== 0) toast(`${product.name} ตั้งไว้ว่าขายเป็นทศนิยมไม่ได้ ติ๊ก "จำนวนเป็นทศนิยมได้" ในบรรทัดถ้าจะขายเศษ`, "err");
     if (same) {
       same.qty = r2(Number(same.qty) + qty);
+      if (ldisc) same.disc_pct = ldisc;
+      selIdx = s.lines.indexOf(same);
     } else {
-      const line = { kind: "product", product, units, unit: unitName, qty, price: 0, disc_pct: 0, note: "" };
+      const line = { kind: "product", product, units, unit: unitName, qty, price: 0, disc_pct: ldisc, note: "", dec: !!product.allow_decimal || qty % 1 !== 0 };
       line.price = priceFor(line);
       s.lines.push(line);
+      selIdx = s.lines.length - 1;
       if (!line.price) toast(`${product.name} ยังไม่ได้ตั้งราคาขาย ${s.price_level}`, "err");
     }
+    $("#ldisc").value = 0;
+    status(`เพิ่มสินค้า ->${product.name} x ${fm(qty)} ${unitName}`);
     paintRows();
     rowsEl.parentElement.scrollTop = rowsEl.parentElement.scrollHeight;
   }
@@ -296,12 +381,49 @@ export async function render(app) {
       s.price_level = 1;
       s.credit_days = 0;
     }
+    s.bill_tax_id = c?.tax_id || "";
+    s.bill_rd_branch = c?.tax_id ? c.rd_branch || "สำนักงานใหญ่" : "";
+    s.bill_address = c ? [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ") : "";
+    s.bill_tel = c ? c.tel || c.mobile || "" : "";
+    s.ship_address = ""; s.ship_contact = ""; s.ship_tel = "";
     $("#cust").value = s.customer_name;
     $("#lvl").value = s.price_level;
     $("#credit").value = s.credit_days;
     $("#dpct").value = s.discount_pct;
     $("#doctype").value = s.doc_type;
+    paintDetails();
+    loadShipAddrs();
+    status(c ? `ลูกค้า -> ${c.name}` : "ลูกค้าเงินสด");
     repriceAll();
+  }
+  // Detail 2 / Detail 3 fields <-> state
+  const DETAIL = ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_date", "ship_note"];
+  function paintDetails() {
+    for (const k of DETAIL) $("#" + k).value = s[k] || "";
+    $("#d2name").value = s.customer_name;
+    $("#cust").readOnly = !!s.customer;
+    $("#d2name").readOnly = !!s.customer;
+  }
+  let shipAddrs = [];
+  async function loadShipAddrs() {
+    shipAddrs = s.customer ? await col("customer_addresses").all({ filter: `customer = ${q(s.customer.id)}`, sort: "label" }).catch(() => []) : [];
+    $("#shipPick").innerHTML = `<option value="">${shipAddrs.length ? "— เลือกจากที่อยู่ลูกค้า —" : "— ลูกค้านี้ไม่มีที่อยู่ส่งของที่บันทึกไว้ —"}</option>` + shipAddrs.map((a, i) => `<option value="${i}">${esc(a.label || a.address)}</option>`).join("");
+  }
+  // [F4] Barcode ลูกค้า: scan or type the customer's barcode / code
+  async function customerByCode() {
+    const c = await dialog({
+      title: "[F4] Barcode ลูกค้า",
+      body: `<label>สแกนบาร์โค้ด หรือพิมพ์รหัสลูกค้า<input id="ccode" required autofocus autocomplete="off"></label>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ตกลง", cls: "p", submit: true }],
+      async onSubmit(dlg) {
+        const v = $("#ccode", dlg).value.trim();
+        const hit = await col("customers").first(`active = true && (barcode = ${q(v)} || code = ${q(v)})`);
+        if (!hit) { toast("ไม่พบลูกค้ารหัสนี้", "err"); return false; }
+        return hit;
+      },
+    });
+    if (c) setCustomer(c);
+    autoEl.focus();
   }
   function repriceAll() {
     s.lines.forEach((l) => {
@@ -333,8 +455,8 @@ export async function render(app) {
   }
 
   async function lastPrice() {
-    const l = s.lines[s.lines.length - 1];
-    if (!l || l.kind !== "product") return toast("เพิ่มสินค้าก่อน แล้วกดดูราคาขายล่าสุดของรายการล่าสุด");
+    const l = s.lines[selIdx] || s.lines[s.lines.length - 1];
+    if (!l || l.kind !== "product") return toast("เลือกบรรทัดสินค้าก่อน แล้วกด Last Sell Price");
     const filter = `product = ${q(l.product.id)} && sale.status = "active"` + (s.customer ? ` && sale.customer = ${q(s.customer.id)}` : "");
     const r = await col("sale_items").list({ filter, sort: "-created", perPage: 10, skipTotal: 1, expand: "sale" });
     await dialog({
@@ -357,6 +479,8 @@ export async function render(app) {
     });
     if (r) {
       s.lines.push({ kind: "text", name: r.name, unit: "", qty: 1, price: r.price, disc_pct: 0, vat: r.vat, note: "" });
+      selIdx = s.lines.length - 1;
+      status(`เพิ่มบริการ ->${r.name} ${fm(r.price)}`);
       paintRows();
     }
   }
@@ -365,6 +489,8 @@ export async function render(app) {
     if (!s.lines.length) return toast("ยังไม่มีรายการสินค้า", "err");
     const bad = s.lines.find((l) => !(Number(l.qty) > 0));
     if (bad) return toast("จำนวนต้องมากกว่า 0", "err");
+    const frac = s.lines.find((l) => l.kind === "product" && !l.dec && Number(l.qty) % 1 !== 0);
+    if (frac) return toast(`${frac.product.name}: จำนวนเป็นเศษ ติ๊ก "จำนวนเป็นทศนิยมได้" ก่อน`, "err");
     const t = totals();
     const docBody = () => ({
       mode: s.mode,
@@ -381,9 +507,11 @@ export async function render(app) {
       discount_pct: s.discount_pct,
       discount_cash: s.discount_cash,
       charge_pct: s.charge_pct,
+      ...Object.fromEntries(DETAIL.map((k) => [k, s[k] || ""])),
+      ship_date: s.ship_date ? new Date(s.ship_date + "T00:00:00").toISOString() : "",
       replaces: editing?.id,
       doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
-      date: $("#billdate")?.value ? new Date($("#billdate").value).toISOString() : undefined,
+      date: canEditBills && dateTouched && $("#billdate").value ? new Date($("#billdate").value).toISOString() : undefined,
       lines: s.lines.map((l) =>
         l.kind === "text"
           ? { kind: "text", name: l.name, unit: l.unit, qty: Number(l.qty), price: Number(l.price), vat: l.vat !== false, note: l.note }
@@ -476,7 +604,10 @@ export async function render(app) {
     $("#dpct").value = s.discount_pct;
     $("#dcash").value = s.discount_cash;
     $("#cpct").value = s.charge_pct;
-    if ($("#billdate") && !editing) $("#billdate").value = "";
+    if (!editing) { dateTouched = false; $("#billdate").value = localDT(new Date().toISOString()); }
+    paintDetails();
+    loadShipAddrs();
+    status("");
     if (!editing) sellBranch = shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId;
     if ($("#shop")) $("#shop").value = sellBranch;
     applyShop();
@@ -502,7 +633,10 @@ export async function render(app) {
     const l = s.lines[+i];
     const f = el.dataset.f;
     if (["qty", "price", "disc_pct"].includes(f)) l[f] = Number(el.value) || 0;
+    else if (f === "dec") l.dec = el.checked;
     else l[f] = el.value;
+    if (f === "qty" && !l.dec && l.qty % 1 !== 0) toast("บรรทัดนี้ขายเป็นทศนิยมไม่ได้ ติ๊ก \"จำนวนเป็นทศนิยมได้\" ก่อน", "err");
+    selIdx = +i;
     if (f === "unit" && l.kind === "product") l.price = priceFor(l);
     if (f === "price" && l.kind === "product") {
       const src = l.unit !== l.product.unit ? l.units.find((u) => u.name === l.unit) : l.product;
@@ -510,37 +644,153 @@ export async function render(app) {
     }
     paintRows();
   });
-  rowsEl.addEventListener("click", async (e) => {
-    const del = e.target.closest("[data-del]");
-    if (!del) return;
-    const [removed] = s.lines.splice(+del.dataset.del, 1);
-    logRemoved([removed]);
-    paintRows();
+  rowsEl.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-row]");
+    if (tr) selectRow(+tr.dataset.row);
   });
+  rowsEl.addEventListener("focusin", (e) => {
+    const tr = e.target.closest("tr[data-row]");
+    if (tr) selectRow(+tr.dataset.row);
+  });
+  const needSel = () => {
+    if (s.lines[selIdx]) return s.lines[selIdx];
+    toast("คลิกเลือกบรรทัดก่อน", "err");
+    return null;
+  };
+  function deleteSel() {
+    const l = needSel();
+    if (!l) return;
+    s.lines.splice(selIdx, 1);
+    logRemoved([l]);
+    status(`ลบรายการ ->${lineText(l)}`);
+    paintRows();
+  }
+  function stepQty(d) {
+    const l = needSel();
+    if (!l) return;
+    l.qty = r2(Math.max(0, Number(l.qty) + d));
+    if (!l.qty) return deleteSel();
+    status(`${d > 0 ? "เพิ่ม" : "ลด"}จำนวน ->${lineText(l)}`);
+    paintRows();
+  }
+  async function editSel() {
+    const l = needSel();
+    if (!l) return;
+    const i = selIdx;
+    const r = await dialog({
+      title: `Edit: ${l.kind === "product" ? l.product.name : l.name}`,
+      body: `<div class="g2"><label>จำนวนขาย<input name="qty" type="number" step="any" min="0" value="${l.qty}" autofocus></label>
+        <label>ราคาก่อนลด<input name="price" type="number" step="any" min="0" value="${l.price}"></label>
+        <label>ส่วนลด %<input name="disc_pct" type="number" step="any" min="0" max="100" value="${l.disc_pct || 0}" ${l.kind === "product" ? "" : "disabled"}></label>
+        <label>หมายเหตุ<input name="note" value="${esc(l.note || "")}"></label></div>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ตกลง", cls: "p", submit: true }],
+      onSubmit: (dlg) => ({ qty: Number($("[name=qty]", dlg).value) || 0, price: Number($("[name=price]", dlg).value) || 0, disc_pct: Number($("[name=disc_pct]", dlg).value) || 0, note: $("[name=note]", dlg).value }),
+    });
+    if (!r) return;
+    Object.assign(l, r);
+    status(`แก้ไข ->${lineText(l)}`);
+    paintRows(i);
+  }
+  async function refreshStock() {
+    const ps = s.lines.filter((l) => l.kind === "product");
+    await Promise.all(ps.map(async (l) => {
+      const [fresh, bq] = await Promise.all([col("products").get(l.product.id), branchQty(l.product.id, sellBranch)]);
+      l.product = Object.assign(fresh, { branch_qty: bq });
+    }));
+    status(`Refresh Stock -> ${ps.length} รายการ`);
+    paintRows();
+  }
   $("#custBtn").addEventListener("click", chooseCustomer);
-  $("#custClr").addEventListener("click", () => setCustomer(null));
-  // open an earlier document by number: edit a bill (with the right), edit a quotation or turn it into a bill
-  $("#editOld")?.addEventListener("click", async () => {
+  $("#custCodeBtn").addEventListener("click", customerByCode);
+  $("#custClr").addEventListener("click", (e) => { e.preventDefault(); setCustomer(null); });
+  // a walk-in customer's name can be typed (for a tax invoice); a chosen customer keeps the record's name
+  for (const id of ["cust", "d2name"]) {
+    $("#" + id).addEventListener("change", (e) => {
+      if (s.customer) return;
+      s.customer_name = e.target.value.trim() || "เงินสด";
+      $("#cust").value = $("#d2name").value = s.customer_name;
+      saveDraft();
+    });
+  }
+  for (const k of DETAIL) $("#" + k).addEventListener("change", (e) => { s[k] = e.target.value.trim(); saveDraft(); });
+  $("#shipPick").addEventListener("change", (e) => {
+    const a = shipAddrs[+e.target.value];
+    if (!a) return;
+    s.ship_address = a.address || ""; s.ship_contact = a.contact || ""; s.ship_tel = a.tel || "";
+    paintDetails();
+    saveDraft();
+  });
+  // tabs Detail 1 / 2 / 3
+  $$(".sell .tabs button").forEach((b) =>
+    b.addEventListener("click", () => {
+      $$(".sell .tabs button").forEach((x) => x.classList.toggle("on", x === b));
+      $$(".sell .pane").forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab));
+    })
+  );
+  // Import (นำเข้า): an earlier document by number. Copy its lines into this bill, edit it (with the right),
+  // edit a quotation or turn it into a bill
+  $("#importBtn").addEventListener("click", async () => {
     const rec = await dialog({
-      title: "เปิดเอกสารเดิม",
+      title: "Import (นำเข้า) จากเอกสารเดิม",
       body: `<label>เลขที่บิล / ใบส่งของ / ใบเสนอราคา<input id="eno" required autofocus placeholder="เช่น IV691207-001, QT691208-003"></label>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "เปิด", cls: "p", submit: true }],
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ค้นหา", cls: "p", submit: true }],
       async onSubmit(dlg) {
-        const doc = await col("sales").first(`doc_no = ${q($("#eno", dlg).value.trim())} && (status = "active" || status = "quote")`);
-        if (!doc) { toast("ไม่พบเอกสารนี้ (หรือถูกยกเลิก แก้ไข หรือใช้ไปแล้ว)", "err"); return false; }
-        if (doc.status !== "quote" && !canEditBills) { toast("ไม่มีสิทธิ์แก้ไขบิล", "err"); return false; }
+        const doc = await col("sales").first(`doc_no = ${q($("#eno", dlg).value.trim())} && status != "replaced"`, { expand: "customer" });
+        if (!doc) { toast("ไม่พบเอกสารนี้", "err"); return false; }
         return doc;
       },
     });
     if (!rec) return;
-    if (rec.status !== "quote") return (location.hash = `#/sell?edit=${rec.id}`);
+    const open = rec.status === "active" || rec.status === "quote";
+    const btns = [{ label: "ยกเลิก", value: null }, { label: "คัดลอกรายการมาหน้านี้", value: "copy", cls: editing || fromQuote ? "p" : "" }];
+    if (!editing && !fromQuote && open && (rec.status === "quote" || canEditBills)) btns.push({ label: rec.status === "quote" ? "แก้ไขใบเสนอราคา" : "แก้ไขบิลนี้", value: "edit" });
+    if (!editing && !fromQuote && rec.status === "quote") btns.push({ label: "เปิดเป็นบิลขาย / ใบส่งของ", value: "bill", cls: "p" });
     const how = await dialog({
-      title: `ใบเสนอราคา ${rec.doc_no}`,
-      body: `<p>${esc(rec.customer_name)} · ${fm(rec.total)} บาท</p>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "แก้ไขใบเสนอราคา", value: "edit" }, { label: "เปิดเป็นบิลขาย / ใบส่งของ", value: "bill", cls: "p" }],
+      title: `${rec.doc_no} · ${rec.customer_name}`,
+      body: `<p>ยอด ${fm(rec.total)} บาท · สถานะ ${esc({ active: "ใช้งาน", quote: "ใบเสนอราคา", quote_used: "ใบเสนอราคาที่ใช้แล้ว", void: "ยกเลิกแล้ว" }[rec.status] || rec.status)}</p>
+        <p class="mut">คัดลอกรายการ = เอาสินค้าในเอกสารนั้นมาใส่บิลนี้ ใช้ราคาเดิม เอกสารเดิมไม่เปลี่ยน</p>`,
+      buttons: btns,
     });
     if (how === "edit") location.hash = `#/sell?edit=${rec.id}`;
     if (how === "bill") location.hash = `#/sell?quote=${rec.id}`;
+    if (how !== "copy") return;
+    const d = await loadDoc(rec);
+    for (const l of d.lines) {
+      if (l.kind === "product") l.product.branch_qty = await branchQty(l.product.id, sellBranch);
+      s.lines.push(l);
+    }
+    if (!s.customer && rec.expand?.customer) setCustomer(rec.expand.customer);
+    selIdx = s.lines.length - 1;
+    status(`นำเข้า ${d.lines.length} รายการจาก ${rec.doc_no}`);
+    paintRows();
+  });
+  $("#addBtn").addEventListener("click", async () => {
+    const p = await pickProduct("");
+    if (p) await addProduct(p, null, Number(qtyEl.value) || 1);
+    qtyEl.value = 1;
+    autoEl.focus();
+  });
+  $("#editBtn").addEventListener("click", editSel);
+  $("#delBtn").addEventListener("click", deleteSel);
+  $("#plusBtn").addEventListener("click", () => stepQty(1));
+  $("#minusBtn").addEventListener("click", () => stepQty(-1));
+  $("#refreshBtn").addEventListener("click", () => refreshStock().catch((err) => toast(err.message, "err")));
+  $("#qtyBtn").addEventListener("click", () => { qtyEl.focus(); qtyEl.select(); });
+  $("#ldiscBtn").addEventListener("click", () => { $("#ldisc").focus(); $("#ldisc").select(); });
+  $("#ldisc").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); autoEl.focus(); } });
+  $("#detailBtn").addEventListener("click", () => {
+    const t = totals();
+    dialog({
+      title: "รายละเอียดยอดเงิน",
+      body: `<table class="kv">
+        <tr><td>จำนวนเงิน</td><td class="n">${fm(t.subtotal)}</td></tr>
+        <tr><td>ส่วนลด ${fq(s.discount_pct)}%</td><td class="n">${fm(t.dpctAmt)}</td></tr>
+        <tr><td>ส่วนลดเงินสด</td><td class="n">${fm(t.dcash)}</td></tr>
+        <tr><td>Service Charge ${fq(s.charge_pct)}%</td><td class="n">${fm(t.charge)}</td></tr>
+        <tr><td>มูลค่าก่อน VAT</td><td class="n">${fm(t.before)}</td></tr>
+        <tr><td>VAT ${s.vat_type === "none" ? "(ไม่คิดภาษี)" : fq(t.rate) + "% " + (s.vat_type === "include" ? "รวมใน" : "แยกนอก")}</td><td class="n">${fm(t.vat)}</td></tr>
+        <tr><td><b>รวมทั้งสิ้น</b></td><td class="n"><b>${fm(t.total)}</b></td></tr></table>`,
+    });
   });
   // VAT: none, or included in prices / added on top
   let lastKind = s.vat_type === "none" ? (settings.default_vat_type === "exclude" ? "exclude" : "include") : s.vat_type;
@@ -559,8 +809,8 @@ export async function render(app) {
       b.classList.toggle("on", b.dataset.mode === s.mode);
       b.disabled = !!editing && b.dataset.mode !== s.mode; // an edited document keeps its kind
     });
-    $("#doctype").closest("label").style.visibility = s.mode === "sale" ? "" : "hidden";
-    $("#saveBtn").textContent = s.mode === "quote" ? "[F9] บันทึกใบเสนอราคา" : s.mode === "delivery" ? "[F9] บันทึกใบส่งของ" : "[F9] บันทึก";
+    $("#doctype").style.visibility = s.mode === "sale" ? "" : "hidden";
+    $("#saveBtn").textContent = s.mode === "quote" ? "[F9] OK (Save) ใบเสนอราคา" : s.mode === "delivery" ? "[F9] OK (Save) ใบส่งของ" : "[F9] OK (Save)";
     $(".sell .head").classList.toggle("quote", s.mode === "quote");
   }
   $$(".sell .modes button").forEach((b) =>
@@ -622,24 +872,35 @@ export async function render(app) {
     paintRows();
     autoEl.focus();
   };
-  $("#clearBtn").addEventListener("click", clear);
   $("#cancelBtn").addEventListener("click", () => (editing ? (location.hash = "#/sales") : clear()));
 
+  // DateTime shows the clock until someone with the right changes it (delivery bills, back-dated edits)
+  let dateTouched = !!editing;
+  $("#billdate").addEventListener("change", () => (dateTouched = true));
+  const clock = setInterval(() => { if (!$("#billdate")) return clearInterval(clock); if (!dateTouched && document.activeElement?.id !== "billdate") $("#billdate").value = localDT(new Date().toISOString()); }, 20000);
   const onKey = (e) => {
     if (document.querySelector("dialog[open]")) return;
     const map = {
       F3: () => { qtyEl.focus(); qtyEl.select(); },
-      F4: chooseCustomer,
+      F4: customerByCode,
       F7: hotProducts,
-      F8: () => {
-        const last = rowsEl.querySelectorAll('[data-f="disc_pct"]');
-        last[last.length - 1]?.focus();
-      },
+      F8: () => { $("#ldisc").focus(); $("#ldisc").select(); },
+      F10: () => toast("ส่วนลด Coupon ยังไม่เปิดใช้ (เฟส 3)"),
+      F11: () => toast("ลด Point ยังไม่เปิดใช้ (เฟส 3)"),
       F9: () => save().catch((err) => toast(err.message, "err")),
     };
     if (map[e.key]) {
       e.preventDefault();
       map[e.key]();
+      return;
+    }
+    // 9) ส่วนลด %  0) ส่วนลดเงินสด  Z) VAT: only when not typing in a field
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+    const jump = { 9: "#dpct", 0: "#dcash", z: "#hasvat", Z: "#hasvat" }[e.key];
+    if (jump && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      $(jump).focus();
+      $(jump).select?.();
     }
   };
   document.addEventListener("keydown", onKey);
@@ -648,5 +909,5 @@ export async function render(app) {
   paintRows();
   autoEl.focus();
   if (editing) toast(`กำลังแก้ไขบิล ${editing.doc_no} บันทึกแล้วจะได้เลขเดิม (แก้ไขครั้งที่ ${editing.edit_count + 1})`);
-  return () => document.removeEventListener("keydown", onKey);
+  return () => { document.removeEventListener("keydown", onKey); clearInterval(clock); };
 }

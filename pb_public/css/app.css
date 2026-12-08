@@ -81,31 +81,100 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 #print-area { display: none; }
 .login { max-width: 380px; margin: 10vh auto; }
 
-/* ---------- sell screen (SabuySoft-like) ---------- */
-.sell { display: grid; grid-template-rows: auto auto auto 1fr auto; height: calc(100vh - 44px); gap: 6px; padding: 8px; }
-.sell .head { background: var(--pink); border-radius: 8px; padding: 8px; display: grid; grid-template-columns: repeat(8, minmax(110px, 1fr)); gap: 6px 8px; align-items: end; }
+/* ---------- sell screen: laid out like SabuySoft's Sell window ---------- */
+.sell { display: grid; grid-template-rows: auto auto auto 1fr auto; height: calc(100vh - 44px); gap: 4px; padding: 6px 8px; font-size: 14px; background: #f3f3f3; }
+.sell input, .sell select { padding: 3px 6px; font-size: 14px; }
+.sell .n, .sell input.n { text-align: right; font-variant-numeric: tabular-nums; }
+.sell .c { text-align: center; }
+.sell .blue { color: #0645ad; }
+.sell .tabsbar { display: flex; align-items: flex-end; gap: 12px; }
+.sell .tabs { display: flex; gap: 2px; }
+.sell .tabs button { border-radius: 6px 6px 0 0; border: 1px solid #b9b9b9; border-bottom: 0; background: #e6e6e6; padding: 4px 12px; }
+.sell .tabs button.on { background: var(--pink); font-weight: 700; }
+.sell .modes { display: flex; gap: 4px; align-items: center; flex: 1; padding-bottom: 2px; }
+.sell .modes button { border-radius: 999px; padding: 2px 12px; font-size: 13px; }
+.sell .modes button.on { background: var(--hd); color: #fff; border-color: var(--hd); font-weight: 700; }
+.sell .modes button:disabled { opacity: .4; cursor: default; }
+.sell .hotbtn { background: #10e0f0; color: #0645ad; border: 1px solid #0aa; line-height: 1.1; padding: 3px 10px; }
+.sell .head { background: var(--pink); border: 1px solid #e4b3c3; padding: 6px 8px; display: grid; gap: 4px 8px; align-items: end;
+  grid-template-columns: 112px 88px 150px 130px 130px 200px 190px 1fr 1fr 100px 100px; }
+.sell .pane[hidden] { display: none; }
+.sell .head label { display: block; font-size: 13px; margin: 0; white-space: nowrap; }
+.sell .head > div > input, .sell .head > div > select { width: 100%; }
+.sell .head .row { display: flex; gap: 2px; }
+.sell .head .row select { width: 62px; flex: 0 0 62px; }
+.sell .head .row input { flex: 1; min-width: 0; }
+.sell .custcode { grid-row: span 1; background: #ff9f1a; border: 1px solid #c97000; color: #3a1b00; line-height: 1.1; padding: 4px; align-self: stretch; }
+.sell .custbtn { background: #19e619; border: 1px solid #0a9a0a; color: #003b00; align-self: stretch; }
+.sell .c-name { grid-column: span 2; }
+.sell .c-point { align-self: start; }
+.sell .c-point input { text-align: right; background: #fff; }
+.sell .auto-chk { margin-left: 8px; font-weight: 400; }
+.sell .auto-chk input { width: auto; display: inline; vertical-align: middle; }
+.sell .c-shop { grid-column: span 4; }
+.sell .c-cm { grid-column: span 4; }
+.sell .pinkbox { background: #ffd0dc !important; color: #000; }
+.sell .head.d2, .sell .head.d3 { grid-template-columns: repeat(6, 1fr); }
 .sell .head .w2 { grid-column: span 2; }
 .sell .head .w3 { grid-column: span 3; }
-.sell .scan { display: flex; gap: 8px; align-items: center; }
-.sell .scan input.auto { background: var(--yel); font-size: 18px; flex: 1; border: 2px solid #e0c000; }
-.sell .scan .qty { width: 110px; flex: 0 0 110px; }
-.sell .lines { overflow: auto; background: var(--sf); border: 1px solid var(--ln); border-radius: 8px; }
-.sell .lines td input { padding: 3px 6px; min-width: 60px; }
-.sell .lines td.amt { background: #fffbd0; font-weight: 700; }
-.sell .lines td.disc { background: var(--mint); }
-.sell .lines td.stk { background: #d9f7d0; }
-.sell .foot { display: grid; grid-template-columns: 1fr 360px; gap: 8px; }
-.sell .bigtotal { background: #000; color: #6dff1f; font: 700 clamp(48px, 9vw, 120px)/1 "Arial Narrow", Arial, sans-serif; text-align: right; padding: 8px 20px; border-radius: 8px; display: flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; }
-.sell .sum { background: #e9fbff; border: 1px solid var(--ln); border-radius: 8px; padding: 8px; display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 14px; }
-.sell .sum .v { text-align: right; font-variant-numeric: tabular-nums; color: #b00020; font-weight: 700; }
-.sell .sum input { padding: 3px 6px; }
-.sell .sum .grand { grid-column: span 2; background: #000; color: #6dff1f; text-align: right; font-size: 28px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
-.sell .sum .btns { grid-column: span 2; display: flex; gap: 6px; }
-.sell .sum .btns button { flex: 1; }
-.sell .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.sell .head .w5 { grid-column: span 5; }
+.sell .scan { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.sell .scan b { font-size: 15px; }
+.sell .scan input.auto { background: #ffff00; font-size: 16px; width: 190px; flex: 0 0 190px; border: 1px solid #b3a900; }
+.sell .scan .qty { width: 95px; flex: 0 0 95px; color: #0645ad; }
+.sell .scan .count { margin-left: auto; }
+.sell .brown { background: #e3c9a5; border: 1px solid #a8875a; padding: 3px 8px; }
+.sell .lines { overflow: auto; background: #fff; border: 1px solid #b9b9b9; }
+.sell .lines table { border-collapse: collapse; width: 100%; }
+.sell .lines th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; border-right: 1px solid #d0d7e0; position: sticky; top: 0; z-index: 1; }
+.sell .lines td { padding: 1px 4px; border-right: 1px solid #eee; white-space: nowrap; }
+.sell .lines td.nm { white-space: normal; min-width: 240px; }
+.sell .lines td input, .sell .lines td select { padding: 1px 4px; min-width: 50px; border-color: transparent; background: transparent; }
+.sell .lines td input:focus, .sell .lines td select:focus { border-color: #7aa7e0; background: #fff; }
+.sell .lines td input[type=checkbox] { min-width: 0; }
+.sell .lines td.disc { background: #3cf0c8; }
+.sell .lines td.after { background: #ff9ec0; }
+.sell .lines td.amt { background: #ffff33; }
+.sell .lines td.stk { background: #33dd33; }
+.sell .lines td.stk.low { color: #b00020; font-weight: 700; }
+.sell .lines tr.sel td { background: #c9d3e0; }
+.sell .bottom { display: grid; grid-template-columns: 1fr 430px; gap: 6px; min-height: 340px; }
+.sell .left { display: grid; grid-template-rows: auto auto 1fr; gap: 4px; }
+.sell .btnrow { display: flex; gap: 4px; align-items: stretch; }
+.sell .btnrow button { padding: 4px 12px; }
+.sell .btnrow .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; }
+.sell .btnrow .ic i { font-style: normal; font-weight: 900; margin-right: 4px; color: #2a6ad0; }
+.sell .btnrow .ic i.g { color: #19a019; }
+.sell .btnrow .ic i.r { color: #e0301e; }
+.sell .btnrow .box { background: #f0e68c; border: 1px solid #c5b858; min-width: 105px; text-align: right; padding: 4px 6px; }
+.sell .btnrow .sp { flex: 1; }
+.sell .btnrow .pm { width: 46px; background: #fff; }
+.sell .orange { background: #ff8c55; border: 1px solid #c75a25; }
+.sell .pinkbtn { background: #ffb3b3; border: 1px solid #d88; }
+.sell .status { flex: 1; background: #f0e68c; border: 1px solid #c5b858; padding: 4px 6px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sell .bigtotal { background: #000; color: #66ff00; font: 700 clamp(56px, 9vw, 150px)/1 "Arial Narrow", Arial, sans-serif; text-align: right; padding: 8px 28px; display: flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; margin-top: 30px; }
+.sell .right { display: grid; grid-template-rows: 1fr auto; gap: 4px; }
+.sell .sum { background: #e4fbff; border: 1px solid #9cc; padding: 4px 6px; display: grid; grid-template-columns: 34px 118px 82px 34px 1fr; gap: 3px 4px; align-items: center; font-size: 14px; }
+.sell .sum .k { text-align: right; }
+.sell .sum .w2 { grid-column: span 2; }
+.sell .sum .w3 { grid-column: span 3; }
+.sell .sum .lb { padding: 1px 6px; font-size: 13px; }
+.sell .sum .lb.off { background: #eee; color: #aaa; }
+.sell .sum .lb.mag { background: #ff66ff; color: #200020; }
+.sell .sum .v { text-align: right; font-variant-numeric: tabular-nums; color: #e00020; background: #fff; border: 1px solid #ccc; padding: 1px 6px; }
+.sell .sum input { width: 100%; color: #0645ad; }
+.sell .sum input:disabled { background: #eee; color: #888; }
+.sell .sum .detail { background: #f5d79a; border: 1px solid #c9a24f; padding: 1px 6px; text-align: left; }
+.sell .sum .grandlb { grid-column: span 2; font-weight: 700; font-size: 17px; }
+.sell .sum .grand { grid-column: span 3; background: #000; color: #66ff00; text-align: right; font-size: 30px; font-weight: 700; padding: 0 8px; }
+.sell .btns { display: flex; gap: 6px; }
+.sell .btns button { flex: 1; font-size: 17px; padding: 8px; }
+.sell .okbtn { background: #ffff66; border: 1px solid #c8c800; }
+.sell .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; }
+table.kv td { padding: 3px 10px; }
 .hot { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .hot button { white-space: normal; text-align: left; min-height: 56px; }
-@media (max-width: 1100px) { .sell .head { grid-template-columns: repeat(4, 1fr); } .sell .foot { grid-template-columns: 1fr; } }
+@media (max-width: 1300px) { .sell .head { grid-template-columns: repeat(6, 1fr); } .sell .c-shop { grid-column: span 2; } .sell .bottom { grid-template-columns: 1fr 400px; } }
 
 /* ---------- printing ---------- */
 @media print {
@@ -128,8 +197,4 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .inv .tot td { border: 0; }
 td.sel { background: #eef5ff; }
 .sell .head.other-shop { background: #ffe9b3; outline: 3px solid #e0a000; }
-.sell .modes { display: flex; gap: 6px; align-items: center; }
-.sell .modes button { border-radius: 999px; padding: 6px 16px; }
-.sell .modes button.on { background: var(--hd); color: #fff; border-color: var(--hd); font-weight: 700; }
-.sell .modes button:disabled { opacity: .4; cursor: default; }
 .sell .head.quote { background: #e4ecff; }

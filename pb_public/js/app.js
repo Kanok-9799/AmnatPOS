@@ -114,7 +114,10 @@ async function route() {
   try {
     const mod = await load();
     if (my !== routeSeq) return; // a newer navigation started
-    current = await mod.render(app);
+    const cleanup = await mod.render(app);
+    // a newer navigation started while this page was loading: undo its listeners and timers
+    if (my !== routeSeq) return typeof cleanup === "function" && cleanup();
+    current = cleanup;
   } catch (err) {
     console.error(err);
     app.innerHTML = `<div class="card"><b>เปิดหน้านี้ไม่ได้</b><p>${esc(err.message)}</p></div>`;

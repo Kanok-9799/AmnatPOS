@@ -74,8 +74,12 @@ function receiptHtml(sale, items, s) {
 }
 
 function invoiceHtml(sale, items, s) {
-  const c = sale.expand?.customer || {};
-  const addr = [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
+  const cr = sale.expand?.customer || {};
+  // details typed on the bill (sell screen Detail 2) win over the customer record
+  const c = { tax_id: sale.bill_tax_id || cr.tax_id, rd_branch: sale.bill_tax_id ? sale.bill_rd_branch : cr.rd_branch };
+  const addr = sale.bill_address || [cr.address, cr.sub_district, cr.district, cr.province, cr.zipcode].filter(Boolean).join(" ");
+  const tel = sale.bill_tel || cr.tel || cr.mobile || "";
+  const ship = [sale.ship_address, sale.ship_contact && "ผู้ติดต่อ " + sale.ship_contact, sale.ship_tel && "โทร " + sale.ship_tel, sale.ship_date && "วันส่ง " + thDate(sale.ship_date, false), sale.ship_note].filter(Boolean).join(" · ");
   const isTax = sale.vat_type !== "none";
   const quote = sale.status === "quote" || sale.status === "quote_used" || sale.doc_type === "quote";
   const title = quote ? "ใบเสนอราคา" : sale.doc_type === "sale_do" ? (isTax ? "ใบกำกับภาษี / ใบส่งของ" : "ใบส่งของ") : isTax ? "ใบกำกับภาษี / ใบส่งของ" : "ใบส่งของ / ใบแจ้งหนี้";
@@ -86,7 +90,7 @@ function invoiceHtml(sale, items, s) {
     ${s.company_tax_id ? `เลขประจำตัวผู้เสียภาษี ${esc(s.company_tax_id)} ${esc(s.company_rd_branch || "สำนักงานใหญ่")}<br>` : ""}${s.company_tel ? `โทร ${esc(s.company_tel)}` : ""}</div>
     <div style="text-align:right"><h1>${title}</h1>
     เลขที่ ${esc(sale.doc_no)}<br>วันที่ ${thDate(sale.date, false)}<br>${dated}${sale.po_no ? `PO ${esc(sale.po_no)}` : ""}</div></div>
-  <p><b>ลูกค้า</b> ${esc(sale.customer_name)} ${c.tax_id ? `<br>เลขประจำตัวผู้เสียภาษี ${esc(c.tax_id)} ${esc(c.rd_branch || "")}` : ""}${addr ? `<br>${esc(addr)}` : ""}</p>
+  <p><b>ลูกค้า</b> ${esc(sale.customer_name)} ${c.tax_id ? `<br>เลขประจำตัวผู้เสียภาษี ${esc(c.tax_id)} ${esc(c.rd_branch || "")}` : ""}${addr ? `<br>${esc(addr)}` : ""}${tel ? `<br>โทร ${esc(tel)}` : ""}${ship ? `<br><b>สถานที่ส่ง</b> ${esc(ship)}` : ""}</p>
   <table><thead><tr><th>#</th><th>รายการ</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>ส่วนลด</th><th>จำนวนเงิน</th></tr></thead><tbody>
   ${items
     .map(
