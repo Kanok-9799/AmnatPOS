@@ -67,7 +67,7 @@ export async function renderUsers(app) {
     const users = await col("users").all({ sort: "name", expand: "branch" });
     app.innerHTML = `<h2>พนักงาน</h2><p class="mut">พนักงานขาย: ขาย ดูสินค้า เปิด/ปิดกะ · ผู้จัดการ: เพิ่ม ซื้อ ปรับสต็อก ยกเลิก/แก้ไขบิล ดูรายงาน · ผู้ดูแล: ทุกอย่างรวมถึงตั้งค่าและผู้ใช้</p>
       <div class="toolbar">${auth.isAdmin ? '<button id="add" class="p">+ เพิ่มพนักงาน</button>' : ""}</div>
-      ${table(["รหัส", "ชื่อ", "อีเมล (ใช้เข้าระบบ)", "สิทธิ์", "สาขา", "ใช้งาน", "สร้างเมื่อ"], users.map((u) => `<tr class="click ${u.active ? "" : "void"}" data-id="${u.id}"><td>${esc(u.code)}</td><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc((ROLES.find((r) => r[0] === u.role) || ["", u.role])[1])}</td><td>${esc(u.expand?.branch?.name || "")}</td><td>${u.active ? "✓" : ""}</td><td>${thDate(u.created, false)}</td></tr>`))}`;
+      ${table(["รหัส", "ชื่อ", "ชื่อผู้ใช้ (เข้าระบบ)", "อีเมล", "สิทธิ์", "สาขา", "ใช้งาน", "สร้างเมื่อ"], users.map((u) => `<tr class="click ${u.active ? "" : "void"}" data-id="${u.id}"><td>${esc(u.code)}</td><td>${esc(u.name)}</td><td>${esc(u.username || "")}${u.must_change_pw ? ' <span class="tag">ยังไม่ได้ตั้งรหัสเอง</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((ROLES.find((r) => r[0] === u.role) || ["", u.role])[1])}</td><td>${esc(u.expand?.branch?.name || "")}</td><td>${u.active ? "✓" : ""}</td><td>${thDate(u.created, false)}</td></tr>`))}`;
     $("#add")?.addEventListener("click", () => open(null));
     app.querySelector("tbody").addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-id]");
@@ -81,15 +81,17 @@ export async function renderUsers(app) {
     const ok = await dialog({
       title: isNew ? "เพิ่มพนักงาน" : u.name,
       body: `<div class="g2">${field("รหัสพนักงาน", "code", u.code)}${field("ชื่อ", "name", u.name, "required")}</div>
-        ${field("อีเมล (ใช้เข้าระบบ)", "email", u.email, 'type="email" required')}
+        <div class="g2">${field("ชื่อผู้ใช้ (เข้าระบบ เช่น a0026)", "username", u.username, 'pattern="[A-Za-z0-9._\\-]*" maxlength="40"')}${field("อีเมล (เข้าระบบได้เหมือนกัน)", "email", u.email, 'type="email"')}</div>
         <div class="g2">${select("สิทธิ์", "role", ROLES, u.role)}${select("สาขา", "branch", branches.map((b) => [b.id, b.name]), u.branch)}</div>
         ${field(isNew ? "รหัสผ่าน (อย่างน้อย 8 ตัว)" : "ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)", "password", "", `type="password" minlength="8" ${isNew ? "required" : ""}`)}
         ${checkbox("แก้ไขบิลและลงวันที่/เวลาบิลเองได้", "can_edit_bills", u.can_edit_bills)}
         ${checkbox("ส่งออเดอร์ข้ามร้านได้ (ขายในนามร้านที่จด VAT เมื่อลูกค้าต้องการใบกำกับภาษี)", "can_cross_shop", u.can_cross_shop)}
+        ${checkbox("ให้ตั้งรหัสผ่านใหม่เองตอนเข้าระบบครั้งถัดไป", "must_change_pw", u.must_change_pw)}
         ${checkbox("ใช้งาน (ไม่ติ๊ก = ห้ามเข้าระบบ)", "active", u.active)}`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],
       async onSubmit(dlg) {
         const d = formData(dlg.querySelector(".dlg-body"));
+        if (!d.username && !d.email) { toast("ใส่ชื่อผู้ใช้หรืออีเมลอย่างน้อยหนึ่งอย่าง", "err"); return false; }
         if (d.password) d.passwordConfirm = d.password;
         else delete d.password;
         d.emailVisibility = true;
@@ -104,7 +106,8 @@ export async function renderUsers(app) {
 }
 
 export async function renderPassword(app) {
-  app.innerHTML = `<h2>เปลี่ยนรหัสผ่าน</h2><form class="card" id="pf" style="max-width:420px">
+  const forced = !!auth.user?.must_change_pw;
+  app.innerHTML = `<h2>เปลี่ยนรหัสผ่าน</h2>${forced ? '<p class="card" style="max-width:420px;background:#fff7d6">เข้าใช้ครั้งแรกในระบบใหม่ กรุณาตั้งรหัสผ่านของตัวเองก่อนใช้งาน</p>' : ""}<form class="card" id="pf" style="max-width:420px">
     <label>รหัสผ่านเดิม<input name="oldPassword" type="password" required></label>
     <label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)<input name="password" type="password" minlength="8" required></label>
     <label>ยืนยันรหัสผ่านใหม่<input name="passwordConfirm" type="password" minlength="8" required></label>
@@ -114,10 +117,11 @@ export async function renderPassword(app) {
     const d = Object.fromEntries(new FormData(e.target));
     if (d.password !== d.passwordConfirm) return toast("รหัสผ่านใหม่ไม่ตรงกัน", "err");
     try {
-      await api(`/collections/users/records/${auth.user.id}`, { method: "PATCH", body: d });
-      await login(auth.user.email, d.password);
+      await api(`/collections/users/records/${auth.user.id}`, { method: "PATCH", body: { ...d, must_change_pw: false } });
+      await login(auth.user.username || auth.user.email, d.password);
       toast("เปลี่ยนรหัสผ่านแล้ว");
       e.target.reset();
+      if (forced) location.hash = "#/sell";
     } catch (err) {
       toast(err.message, "err");
     }

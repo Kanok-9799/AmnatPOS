@@ -273,6 +273,11 @@ async function route() {
   app.className = "";
   if (path === "/login" || !auth.token) return renderLogin();
   $("#top").hidden = false;
+  // staff brought over from SabuySoft set their own password before anything else
+  if (auth.user?.must_change_pw && path !== "/password") {
+    location.hash = "#/password";
+    return;
+  }
   const load = ROUTES[path];
   paintWindowTitle();
   if (!load) {
@@ -323,7 +328,7 @@ async function renderLogin() {
     return;
   }
   app.innerHTML = `<form class="card login" id="f"><h2>เข้าสู่ระบบ AmnatPOS</h2>
-    <label>อีเมล<input name="identity" autocomplete="username" required autofocus></label>
+    <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" autocomplete="username" required autofocus></label>
     <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
     <p><button class="p big">เข้าสู่ระบบ</button></p>
     <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div></form>`;
@@ -340,7 +345,7 @@ async function renderLogin() {
       if (location.hash === "#/login" || !location.hash) location.hash = "#/sell";
       start();
     } catch (err) {
-      toast(err.status === 400 ? "อีเมลหรือรหัสผ่านไม่ถูกต้อง" : err.message, "err");
+      toast(err.status === 400 ? "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" : err.message, "err");
     }
   });
   $("[name=identity]").focus();
