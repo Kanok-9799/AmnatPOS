@@ -149,7 +149,7 @@ async function contactWindow(app, d) {
   // paging: the limit is the page size (default 100), so a long list never loads all at once
   let total = 0;
   let lastQuery = null;
-  const pager = makePager("cpager", (n) => loadPage(n).catch((e) => toast(e.message, "err")));
+  const pager = makePager("cpager", (n) => loadPage(n).catch((e) => toast(e.message, "err")), $("#grid"));
   const loadPage = async (n) => {
     const limit = Number($("#f_limit").value);
     if (limit) {

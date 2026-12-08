@@ -225,7 +225,7 @@ export async function renderReorder(app) {
   // 100 alerts per page
   let total = 0;
   let lastQuery = null;
-  const pager = makePager("rpager", (n) => loadPage(n).catch((e) => toast(e.message, "err")));
+  const pager = makePager("rpager", (n) => loadPage(n).catch((e) => toast(e.message, "err")), $("#grid"));
   const loadPage = async (n) => {
     const r = await col("product_alerts").list({ ...lastQuery, page: n, perPage: 100 });
     items = r.items;

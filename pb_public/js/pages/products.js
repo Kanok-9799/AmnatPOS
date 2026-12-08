@@ -5,6 +5,7 @@
 import { auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
 import { productDuplicateWindow } from "./product-dups.js";
+import { wheelPaging } from "../paging.js";
 import { imageUrl, uploadImage, removeImage, imageFrom, linkFrom, fileFromLink, pickFiles } from "../product-image.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
 
@@ -168,6 +169,7 @@ export async function render(app) {
   $("#pg_next").addEventListener("click", () => go(page + 1));
   $("#pg_last").addEventListener("click", () => go(pages));
   $("#pg_no").addEventListener("change", (e) => go(Number(e.target.value) || 1));
+  wheelPaging($("#pgrid"), { page: () => page, pages: () => pages, go });
   async function loadDetail() {
     const p = cur();
     [unitsOf, joins] = p
