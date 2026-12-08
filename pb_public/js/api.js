@@ -126,7 +126,9 @@ export async function finishGoogleLogin() {
   if (!params.has("state") || !(params.has("code") || params.has("error"))) return false;
   const saved = JSON.parse(sessionStorage.getItem(OAUTH_KEY) || "null");
   sessionStorage.removeItem(OAUTH_KEY);
-  history.replaceState(null, "", "/" + (saved?.hash || "#/sell"));
+  // back to the page Google was started from, but never to the login page itself
+  const back = saved?.hash && !saved.hash.startsWith("#/login") ? saved.hash : "#/sell";
+  history.replaceState(null, "", "/" + back);
   if (params.has("error")) throw new Error("ยกเลิกการเข้าสู่ระบบด้วย Google");
   if (!saved || saved.state !== params.get("state")) throw new Error("การเข้าสู่ระบบด้วย Google ไม่ถูกต้อง ลองใหม่อีกครั้ง");
   try {

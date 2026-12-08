@@ -66,6 +66,26 @@ routerAdd("POST", "/api/pos/register", (e) => {
   return e.json(200, { ok: true });
 });
 
+// First password in the new system: staff imported from SabuySoft (random password) or signed in with Google
+// don't know an old password, so while must_change_pw is set they set a new one without it.
+routerAdd(
+  "POST",
+  "/api/pos/first-password",
+  (e) => {
+    const body = e.requestInfo().body || {};
+    const password = String(body.password || "");
+    if (password.length < 8) throw new BadRequestError("รหัสผ่านอย่างน้อย 8 ตัว");
+    if (password !== String(body.passwordConfirm || "")) throw new BadRequestError("รหัสผ่านใหม่ไม่ตรงกัน");
+    const u = $app.findRecordById("users", e.auth.id);
+    if (!u.getBool("must_change_pw")) throw new ForbiddenError("ใช้ได้เฉพาะการตั้งรหัสผ่านครั้งแรก ให้เปลี่ยนรหัสผ่านโดยกรอกรหัสผ่านเดิม");
+    u.setPassword(password);
+    u.set("must_change_pw", false);
+    $app.save(u);
+    return e.json(200, { ok: true, username: u.getString("username"), email: u.getString("email") });
+  },
+  $apis.requireAuth("users")
+);
+
 // ---------- sell ----------
 routerAdd(
   "POST",

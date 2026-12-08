@@ -115,7 +115,7 @@ export async function renderUsers(app) {
 export async function renderPassword(app) {
   const forced = !!auth.user?.must_change_pw;
   app.innerHTML = `<h2>เปลี่ยนรหัสผ่าน</h2>${forced ? '<p class="card" style="max-width:420px;background:#fff7d6">เข้าใช้ครั้งแรกในระบบใหม่ กรุณาตั้งรหัสผ่านของตัวเองก่อนใช้งาน</p>' : ""}<form class="card" id="pf" style="max-width:420px">
-    <label>รหัสผ่านเดิม<input name="oldPassword" type="password" required></label>
+    ${forced ? "" : '<label>รหัสผ่านเดิม<input name="oldPassword" type="password" required></label>'}
     <label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)<input name="password" type="password" minlength="8" required></label>
     <label>ยืนยันรหัสผ่านใหม่<input name="passwordConfirm" type="password" minlength="8" required></label>
     <p><button class="p">เปลี่ยนรหัสผ่าน</button></p></form>`;
@@ -124,8 +124,14 @@ export async function renderPassword(app) {
     const d = Object.fromEntries(new FormData(e.target));
     if (d.password !== d.passwordConfirm) return toast("รหัสผ่านใหม่ไม่ตรงกัน", "err");
     try {
-      await api(`/collections/users/records/${auth.user.id}`, { method: "PATCH", body: { ...d, must_change_pw: false } });
-      await login(auth.user.username || auth.user.email, d.password);
+      if (forced) {
+        // first password: no old password needed (imported staff and Google sign-ins don't know one)
+        const r = await api("/pos/first-password", { method: "POST", body: d });
+        await login(r.username || r.email, d.password);
+      } else {
+        await api(`/collections/users/records/${auth.user.id}`, { method: "PATCH", body: d });
+        await login(auth.user.username || auth.user.email, d.password);
+      }
       toast("เปลี่ยนรหัสผ่านแล้ว");
       e.target.reset();
       if (forced) location.hash = "#/sell";

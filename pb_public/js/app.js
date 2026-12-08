@@ -315,7 +315,11 @@ async function route() {
   current = null;
   const app = $("#app");
   app.className = "";
-  if (path === "/login" || !auth.token) return renderLogin();
+  if (!auth.token) return renderLogin();
+  if (path === "/login") {
+    location.hash = archiveYear ? "#/sales" : "#/sell"; // already signed in (e.g. back from Google)
+    return;
+  }
   $("#top").hidden = false;
   // staff brought over from SabuySoft set their own password before anything else
   if (auth.user?.must_change_pw && path !== "/password") {
