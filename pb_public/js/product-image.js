@@ -48,6 +48,30 @@ export function imageFrom(dt) {
   return null;
 }
 
+/** The picture link in a drop or paste from another web site (dragging a picture gives its link, not a file). */
+export function linkFrom(dt) {
+  if (!dt) return "";
+  const html = dt.getData("text/html");
+  const src = html && new DOMParser().parseFromString(html, "text/html").querySelector("img[src]")?.getAttribute("src");
+  if (src && /^(https?:|data:image\/)/i.test(src)) return src;
+  const uri = (dt.getData("text/uri-list") || "").split(/\r?\n/).find((l) => l && !l.startsWith("#"));
+  if (uri && /^https?:/i.test(uri)) return uri.trim();
+  const t = (dt.getData("text/plain") || "").trim();
+  return /^https?:\/\/\S+\.(jpe?g|png|webp|gif|avif)(\?\S*)?$/i.test(t) ? t : "";
+}
+
+/** A picture file from a link: the server fetches it (a browser may not read another site's picture). */
+export async function fileFromLink(url) {
+  if (url.startsWith("data:")) {
+    const blob = await (await fetch(url)).blob();
+    return new File([blob], "picture", { type: blob.type });
+  }
+  const res = await fetch(`/api/pos/image-proxy?url=${encodeURIComponent(url)}`, { headers: { Authorization: auth.token } });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "ดึงรูปจากเว็บนั้นไม่ได้");
+  const blob = await res.blob();
+  return new File([blob], "picture", { type: blob.type });
+}
+
 /** Ask for image files (on a phone this offers the camera too). */
 export function pickFiles(multiple = false) {
   return new Promise((ok) => {

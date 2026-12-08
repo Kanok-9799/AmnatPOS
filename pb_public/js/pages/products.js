@@ -5,7 +5,7 @@
 import { auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
 import { productDuplicateWindow } from "./product-dups.js";
-import { imageUrl, uploadImage, removeImage, imageFrom, pickFiles } from "../product-image.js";
+import { imageUrl, uploadImage, removeImage, imageFrom, linkFrom, fileFromLink, pickFiles } from "../product-image.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
 
 const NUMS = [2, 3, 4, 5];
@@ -189,13 +189,14 @@ export async function render(app) {
         <div class="mut">${esc(p.name)}<br>${esc(p.unit)} · คงเหลือ${stockBranch ? " " + esc(stockBranch.name) : ""} ${fq(qtyOf(p))}</div>`
       : "";
   }
-  async function setPic(file) {
+  // file: a picture file, or a link to one (dragged from a maker's web site)
+  async function setPic(file, link = "") {
     const p = cur();
-    if (!p || !file) return;
+    if (!p || (!file && !link)) return;
     if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
     try {
       $("#pic").classList.add("busy");
-      const r = await uploadImage(p.id, file);
+      const r = await uploadImage(p.id, file || (await fileFromLink(link)));
       p.image = r.image;
       paintPic();
       toast("บันทึกรูปแล้ว");
@@ -208,7 +209,7 @@ export async function render(app) {
   const pic = $("#pic");
   pic.addEventListener("dragover", (e) => { if (cur() && mgr) { e.preventDefault(); pic.classList.add("drop"); } });
   pic.addEventListener("dragleave", () => pic.classList.remove("drop"));
-  pic.addEventListener("drop", (e) => { e.preventDefault(); pic.classList.remove("drop"); setPic(imageFrom(e.dataTransfer)); });
+  pic.addEventListener("drop", (e) => { e.preventDefault(); pic.classList.remove("drop"); const f = imageFrom(e.dataTransfer); setPic(f, f ? "" : linkFrom(e.dataTransfer)); });
   pic.addEventListener("dblclick", async () => { if (cur() && mgr) setPic((await pickFiles())[0]); });
   pic.addEventListener("click", async (e) => {
     if (!e.target.closest(".picdel")) return;
@@ -225,7 +226,8 @@ export async function render(app) {
   const onPaste = (e) => {
     if (document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
     const f = imageFrom(e.clipboardData);
-    if (f && cur()) { e.preventDefault(); setPic(f); }
+    const link = f ? "" : linkFrom(e.clipboardData);
+    if ((f || link) && cur()) { e.preventDefault(); setPic(f, link); }
   };
   document.addEventListener("paste", onPaste);
   // many pictures at once: each file is named by the product code or barcode (8858831407527.jpg)
