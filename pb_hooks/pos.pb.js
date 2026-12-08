@@ -52,7 +52,10 @@ routerAdd(
     const manager = pos.isManager(auth);
     const lines = Array.isArray(body.lines) ? body.lines : [];
     if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
-    if (body.replaces && !manager) throw new ForbiddenError("แก้ไขบิลได้เฉพาะผู้จัดการ");
+    // managers, and staff given the right, may edit bills and set the bill's date/time
+    const canEditBills = manager || auth.getBool("can_edit_bills");
+    if (body.replaces && !canEditBills) throw new ForbiddenError("ไม่มีสิทธิ์แก้ไขบิล");
+    if (body.date && !canEditBills) throw new ForbiddenError("ไม่มีสิทธิ์ลงวันที่บิล");
 
     let result = null;
     $app.runInTransaction((tx) => {
@@ -62,7 +65,8 @@ routerAdd(
       if (body.customer) customer = tx.findRecordById("customers", body.customer);
       const level = Math.min(5, Math.max(1, parseInt(body.price_level || (customer && customer.getInt("price_level")) || 1)));
       let branch = "";
-      const when = manager && body.date ? new Date(body.date).toISOString() : new Date().toISOString();
+      if (body.date && isNaN(new Date(body.date).getTime())) throw new BadRequestError("วันที่บิลไม่ถูกต้อง");
+      const when = body.date ? new Date(body.date).toISOString() : new Date().toISOString();
 
       // replaced bill keeps its number, edit_count + 1 (like the old program)
       let old = null;
@@ -142,7 +146,7 @@ routerAdd(
         ordered_from: orderedFrom,
         doc_no: docNo,
         doc_type: docType,
-        date: old ? old.getString("date") : when,
+        date: old && !body.date ? old.getString("date") : when,
         customer: customer ? customer.id : "",
         customer_name: customer ? customer.getString("name") : String(body.customer_name || "เงินสด"),
         user: auth.id,

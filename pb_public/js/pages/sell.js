@@ -6,6 +6,13 @@ import { findByCode, loadUnits, pickProduct, pickContact } from "../pick.js";
 import { getSettings, printSale, paper } from "../print.js";
 import { branches, myBranch, branchName, branchQty } from "../branch.js";
 
+// ISO date -> value for <input type="datetime-local"> in local time
+const localDT = (iso) => {
+  const d = new Date(String(iso).replace(" ", "T"));
+  const p = (x) => String(x).padStart(2, "0");
+  return isNaN(d) ? "" : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 const DRAFT_KEY = "amnatpos.sell.draft";
 
 export async function render(app) {
@@ -29,9 +36,10 @@ export async function render(app) {
   });
   let s = blank();
   let editing = null;
+  const canEditBills = auth.isManager || !!auth.user?.can_edit_bills;
   if (editId) {
-    if (!auth.isManager) {
-      toast("แก้ไขบิลได้เฉพาะผู้จัดการ", "err");
+    if (!canEditBills) {
+      toast("ไม่มีสิทธิ์แก้ไขบิล", "err");
     } else {
       editing = await col("sales").get(editId, { expand: "customer" });
       const items = await col("sale_items").all({ filter: `sale = ${q(editId)}`, sort: "line", expand: "product" });
@@ -85,6 +93,7 @@ export async function render(app) {
       <label>เครดิต (วัน)<input id="credit" type="number" min="0" value="${s.credit_days}"></label>
       ${select("ประเภทเอกสาร", "doc_type", [["abb", "ใบกำกับอย่างย่อ (ABB)"], ["iv", "ใบกำกับภาษีเต็ม (IV)"]], s.doc_type, 'id="doctype"')}
       <label>เลขที่ PO<input id="po" value="${esc(s.po_no)}"></label>
+      ${canEditBills ? `<label>วันที่/เวลาบิล<input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" title="เว้นว่าง = เวลาตอนกดบันทึก"></label>` : ""}
       <div><label>${editing ? "กำลังแก้ไขบิล" : "เลขที่บิล"} <span style="float:right"><input type="checkbox" id="autono" ${editing ? "" : "checked"} style="width:auto;display:inline"> Auto</span></label><input id="docno" value="${editing ? esc(editing.doc_no) : ""}" placeholder="อัตโนมัติ" ${editing ? "" : "disabled"}></div>
       <label class="w3">หมายเหตุ<input id="comment" value="${esc(s.comment)}"></label>
     </div>
@@ -93,6 +102,7 @@ export async function render(app) {
       <input id="auto" class="auto" placeholder="สแกนบาร์โค้ด หรือพิมพ์ชื่อ/รหัสสินค้า แล้ว Enter" autocomplete="off">
       <label style="display:flex;align-items:center;gap:6px">x [F3] จำนวน<input id="qty" class="qty" type="number" step="any" value="1"></label>
       <button id="hotBtn">[F7] สินค้าขายดี</button>
+      ${canEditBills && !editing ? '<button id="editOld">เปิดบิลเดิมเพื่อแก้ไข</button>' : ""}
       <span class="mut" id="count"></span>
     </div>
     <div class="lines"><table><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th class="n">จำนวน</th><th>หน่วย</th><th class="n">ราคาก่อนลด</th><th class="n">ส่วนลด % [F8]</th><th class="n">ราคาหลังลด</th><th class="n">จำนวนเงิน</th><th>หมายเหตุ</th><th class="n">คงเหลือ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -376,6 +386,7 @@ export async function render(app) {
           cash_received,
           replaces: editing?.id,
           doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
+          date: $("#billdate")?.value ? new Date($("#billdate").value).toISOString() : undefined,
           lines: s.lines.map((l) =>
             l.kind === "text"
               ? { kind: "text", name: l.name, unit: l.unit, qty: Number(l.qty), price: Number(l.price), vat: l.vat !== false, note: l.note }
@@ -414,6 +425,7 @@ export async function render(app) {
     $("#dpct").value = s.discount_pct;
     $("#dcash").value = s.discount_cash;
     $("#cpct").value = s.charge_pct;
+    if ($("#billdate") && !editing) $("#billdate").value = "";
     if (!editing) sellBranch = shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId;
     if ($("#shop")) $("#shop").value = sellBranch;
     applyShop();
@@ -456,6 +468,19 @@ export async function render(app) {
   });
   $("#custBtn").addEventListener("click", chooseCustomer);
   $("#custClr").addEventListener("click", () => setCustomer(null));
+  $("#editOld")?.addEventListener("click", async () => {
+    const no = await dialog({
+      title: "เปิดบิลเดิมเพื่อแก้ไข",
+      body: `<label>เลขที่บิล<input id="eno" required autofocus placeholder="เช่น IV691207-001"></label>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "เปิด", cls: "p", submit: true }],
+      async onSubmit(dlg) {
+        const sale = await col("sales").first(`doc_no = ${q($("#eno", dlg).value.trim())} && status = "active"`);
+        if (!sale) { toast("ไม่พบบิลนี้ (หรือถูกยกเลิก/แก้ไขไปแล้ว)", "err"); return false; }
+        return sale.id;
+      },
+    });
+    if (no) location.hash = `#/sell?edit=${no}`;
+  });
   $("#vat").addEventListener("change", (e) => { s.vat_type = e.target.value; paintTotals(); });
   // which shop sells: its stock, VAT registration and bill type
   let vatForced = false;

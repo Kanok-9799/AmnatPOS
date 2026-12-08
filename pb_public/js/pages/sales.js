@@ -57,7 +57,8 @@ export async function showSale(id, reload) {
   const [s, items] = await Promise.all([col("sales").get(id, { expand: "user,customer,branch,ordered_from" }), col("sale_items").all({ filter: `sale = ${q(id)}`, sort: "line" })]);
   const mgr = auth.isManager;
   const buttons = [{ label: "ปิด", value: null }, { label: "พิมพ์ใบเสร็จ", value: "receipt" }, { label: "พิมพ์ใบกำกับ A4", value: "invoice" }];
-  if (mgr && s.status === "active") buttons.push({ label: "แก้ไขบิล", value: "edit" }, { label: "ยกเลิกบิล", value: "void", cls: "d" });
+  if ((mgr || auth.user?.can_edit_bills) && s.status === "active") buttons.push({ label: "แก้ไขบิล", value: "edit" });
+  if (mgr && s.status === "active") buttons.push({ label: "ยกเลิกบิล", value: "void", cls: "d" });
   const v = await dialog({
     title: `บิล ${s.doc_no}${s.status === "void" ? " (ยกเลิก)" : ""}`,
     wide: true,

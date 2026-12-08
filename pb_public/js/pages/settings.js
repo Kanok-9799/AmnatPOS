@@ -82,6 +82,7 @@ export async function renderUsers(app) {
         ${field("อีเมล (ใช้เข้าระบบ)", "email", u.email, 'type="email" required')}
         <div class="g2">${select("สิทธิ์", "role", ROLES, u.role)}${select("สาขา", "branch", branches.map((b) => [b.id, b.name]), u.branch)}</div>
         ${field(isNew ? "รหัสผ่าน (อย่างน้อย 8 ตัว)" : "ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)", "password", "", `type="password" minlength="8" ${isNew ? "required" : ""}`)}
+        ${checkbox("แก้ไขบิลและลงวันที่/เวลาบิลเองได้", "can_edit_bills", u.can_edit_bills)}
         ${checkbox("ส่งออเดอร์ข้ามร้านได้ (ขายในนามร้านที่จด VAT เมื่อลูกค้าต้องการใบกำกับภาษี)", "can_cross_shop", u.can_cross_shop)}
         ${checkbox("ใช้งาน (ไม่ติ๊ก = ห้ามเข้าระบบ)", "active", u.active)}`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],

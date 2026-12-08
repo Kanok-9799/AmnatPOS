@@ -65,21 +65,45 @@ function nextDocNo(app, docType, branchId, when) {
   }
   const reset = seq.getString("reset") || "daily";
   const key = reset === "daily" ? yy + mm + dd : reset === "monthly" ? yy + mm : reset === "yearly" ? yy : "";
-  let next = seq.getInt("next_number") || 1;
-  if (seq.getString("period_key") !== key) next = 1;
-
   let datePart = "";
   if (seq.getBool("use_year")) datePart += yy;
   if (seq.getBool("use_month")) datePart += mm;
   if (seq.getBool("use_day")) datePart += dd;
   const digits = seq.getInt("digits") || 3;
-  const no = seq.getString("prefix") + datePart + (datePart ? "-" : "") + String(next).padStart(digits, "0");
+  const head = seq.getString("prefix") + datePart + (datePart ? "-" : "");
+  const stored = seq.getString("period_key");
 
+  // a back-dated document (its period is before the counter's): take the next free number
+  // of that period from the documents themselves, and leave the counter of today alone
+  if (seq.id && stored && key && key < stored) {
+    const table = DOC_TABLE[docType];
+    let n = 0;
+    if (table) {
+      const rows = arrayOf(new DynamicModel({ doc_no: "" }));
+      app.db().newQuery("SELECT doc_no FROM " + table + " WHERE doc_no LIKE {:p} ORDER BY doc_no DESC LIMIT 1").bind({ p: head + "%" }).all(rows);
+      if (rows.length) n = parseInt(rows[0].doc_no.slice(head.length)) || 0;
+    }
+    return head + String(n + 1).padStart(digits, "0");
+  }
+
+  let next = seq.getInt("next_number") || 1;
+  if (stored !== key) next = 1;
+  // never hand out a number that is already used (typed by hand, or an old counter)
+  const table = DOC_TABLE[docType];
+  const used = (no) => {
+    if (!table) return false;
+    const rows = arrayOf(new DynamicModel({ c: 0 }));
+    app.db().newQuery("SELECT COUNT(*) AS c FROM " + table + " WHERE doc_no = {:n}").bind({ n: no }).all(rows);
+    return rows.length && rows[0].c > 0;
+  };
+  while (used(head + String(next).padStart(digits, "0"))) next++;
+  const no = head + String(next).padStart(digits, "0");
   seq.set("period_key", key);
   seq.set("next_number", next + 1);
   app.save(seq);
   return no;
 }
+const DOC_TABLE = { sale_abb: "sales", sale_iv: "sales", sale_cash: "sales", purchase: "purchases", adjust: "stock_moves", transfer: "stock_moves", loan: "loans" };
 
 // ---------- branches ----------
 // Which branch a request works in. Managers may pick any active branch,
