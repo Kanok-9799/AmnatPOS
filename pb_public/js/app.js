@@ -239,7 +239,20 @@ async function buildMenu() {
   canSwitch = (await branches().catch(() => [])).length > 1 && (mgr || !!auth.user?.can_cross_shop);
   $("#menu").innerHTML = MENU.filter((g) => !g.m || mgr)
     .map((g) => `<div class="mi"><button type="button">${esc(g.t)}</button><div class="dd">${menuItems(g.items, mgr)}</div></div>`)
-    .join("");
+    .join("") + `<button type="button" id="fsbtn" class="fsbtn" title="ย่อ/ขยาย เต็มจอ (F11)">⛶ เต็มจอ</button>`;
+  // full screen on/off, next to Help (owner's request)
+  const fs = $("#fsbtn");
+  const paintFs = () => (fs.textContent = document.fullscreenElement ? "🗗 ย่อจอ" : "⛶ เต็มจอ");
+  fs.addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      toast("เบราว์เซอร์นี้เปิดเต็มจอจากปุ่มไม่ได้ ใช้ปุ่ม F11 แทน", "err");
+    }
+  });
+  document.onfullscreenchange = paintFs;
+  paintFs();
   $$(".mi > button").forEach((b) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
