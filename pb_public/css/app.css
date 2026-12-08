@@ -247,3 +247,46 @@ td.sel { background: #eef5ff; }
 .prod .ucol { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
 .prod .closecell { display: flex; justify-content: center; }
 .prod .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; padding: 4px 34px; font-size: 15px; }
+
+/* ---------- SabuySoft list windows (Product Group, Brand, Unit, Set Reorder Point, Service, Supplier, Customer) ---------- */
+.ssp { display: grid; grid-template-rows: auto auto 1fr auto; height: calc(100vh - 50px); gap: 4px; padding: 6px 10px 8px; font-size: 14px; background: #f0f0f0; }
+.ssp.grey { background: #f0f0f0; }
+.ssp.khaki { background: #eee8aa; }
+.ssp.green { background: #98fb98; grid-template-rows: auto auto 1fr auto auto; }
+.ssp.cyan { background: #b0e0e6; grid-template-rows: auto auto 1fr auto auto; }
+.ssp.peach { background: #fdebd8; }
+.ssp.lemon { background: #fafad2; }
+.ssp input, .ssp select { padding: 3px 6px; font-size: 14px; }
+.ssp .n { text-align: right; font-variant-numeric: tabular-nums; }
+.ssp .c { text-align: center; }
+.ssp .sfilter { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px 8px; align-items: end; }
+.ssp .sfilter label { margin: 0; font-size: 14px; color: #000; grid-column: span 2; }
+.ssp .sfilter .w2 { grid-column: span 3; }
+.ssp .sfilter .w3 { grid-column: span 4; }
+.ssp .sfilter .w5 { grid-column: span 7; }
+.ssp .sfilter .br { grid-column: 1 / -1; height: 0; }
+.ssp .sfilter .note { grid-column: 18 / -1; align-self: start; background: #e0ffff; border: 1px solid #7aa; padding: 12px; text-align: center; font-size: 13px; }
+.ssp .cap { display: flex; justify-content: space-between; align-items: end; font-size: 14px; margin-top: 6px; }
+.ssp .cap .brname { color: #1a3fd0; font-weight: 400; font-size: 16px; margin-left: 80px; }
+.ssp .grid { overflow: auto; background: #fff; border: 1px solid #9a9a9a; min-height: 0; }
+.ssp .grid table { border-collapse: collapse; width: max-content; }
+.ssp .grid table.narrow { min-width: 0; }
+.ssp .grid th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 8px; border-right: 1px solid #d0d7e0; position: sticky; top: 0; z-index: 1; text-align: left; }
+.ssp .grid td { padding: 2px 8px; border-right: 1px solid #eee; border-bottom: 1px solid #f2f2f2; white-space: nowrap; cursor: default; }
+.ssp .grid td.nm { min-width: 220px; }
+.ssp .grid tr.sel td { background: #c9d3e0; }
+.ssp .grid tr.void td { color: #a33; }
+.ssp .grid button.upd { padding: 0 8px; font-size: 12px; }
+.ssp .btnrow { display: flex; gap: 6px; align-items: stretch; }
+.ssp .btnrow button { padding: 4px 12px; }
+.ssp .btnrow .sp { flex: 1; }
+.ssp .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; }
+.ssp .ic i { font-style: normal; font-weight: 900; margin-right: 4px; color: #2a6ad0; }
+.ssp .ic i.g { color: #19a019; }
+.ssp .ic i.r { color: #e0301e; }
+.ssp .ic.pinkbtn { background: linear-gradient(#fff0f3, #f9c9d4); border-color: #d99aa9; }
+.ssp .ic.plain { background: #fff; border-color: #bbb; padding: 4px 26px; }
+.ssp .ic.greenbtn { background: linear-gradient(#e6ffe0, #9ef08c); border-color: #6cbf5a; }
+.ssp .pink { background: #ffc0cb; border: 1px solid #d88; }
+.ssp .yellow { background: #fde98a; border: 1px solid #c9b94f; }
+.ssp .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; padding: 4px 34px; font-size: 15px; }

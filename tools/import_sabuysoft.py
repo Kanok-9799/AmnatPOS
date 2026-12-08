@@ -4,6 +4,7 @@ Import data from the old SabuySoft "NewStock" SQL Server database into AmnatPOS 
 
 What is imported
   - product groups, brands, units, products (+ extra units with their barcodes and prices)
+  - reorder points (Set Reorder Point / ProductAlert) of the imported branch
   - customers (+ shipping addresses), suppliers
   - staff (Officer) as users who log in with their old user name; they set a new password on first
     log in, after an admin gives each one a temporary password (SabuySoft passwords cannot be read back)
@@ -79,6 +80,17 @@ class PB:
         r.raise_for_status()
         items = r.json()["items"]
         return items[0]["id"] if items else None
+
+    def ids(self, col):
+        out, page = [], 1
+        while True:
+            r = self.s.get(f"{self.url}/api/collections/{col}/records", params={"perPage": 500, "page": page, "fields": "id"})
+            r.raise_for_status()
+            j = r.json()
+            out += [x["id"] for x in j["items"]]
+            if page >= j.get("totalPages", 1):
+                return out
+            page += 1
 
     def upsert(self, col, records, label=None):
         """Insert or update records (each must carry an id) in batches."""
@@ -200,11 +212,18 @@ def main():
 
     # ---------- master data ----------
     print("ข้อมูลหลัก")
-    groups = rows(cur, "SELECT ID, Name, Status FROM ProductGroup")
-    pb.upsert("product_groups", [{"id": rid("gr", g["ID"]), "legacy_id": g["ID"], "name": s(g["Name"]) or f"กลุ่ม {g['ID']}"} for g in groups], "กลุ่มสินค้า")
+    officer_ids = set(pb.ids("users"))
+
+    def audit(x):
+        """SabuySoft's Create/Update Officer and Time (CONumber, CTime, UONumber, UTime)."""
+        by = lambda n: rid("us", n) if n and rid("us", n) in officer_ids else ""
+        return {"created_by": by(x.get("CONumber")), "updated_by": by(x.get("UONumber")), "ctime": utc(x.get("CTime")), "utime": utc(x.get("UTime") or x.get("CTime"))}
+
+    groups = rows(cur, "SELECT * FROM ProductGroup")
+    pb.upsert("product_groups", [{"id": rid("gr", g["ID"]), "legacy_id": g["ID"], "name": s(g["Name"]) or f"กลุ่ม {g['ID']}", "active": g["Status"] is None, **audit(g)} for g in groups], "กลุ่มสินค้า")
     group_ids = {g["ID"] for g in groups}
-    brands = rows(cur, "SELECT ID, Name FROM Brand")
-    pb.upsert("brands", [{"id": rid("br", b["ID"]), "legacy_id": b["ID"], "name": s(b["Name"]) or f"ยี่ห้อ {b['ID']}"} for b in brands], "ยี่ห้อ")
+    brands = rows(cur, "SELECT * FROM Brand")
+    pb.upsert("brands", [{"id": rid("br", b["ID"]), "legacy_id": b["ID"], "name": s(b["Name"]) or f"ยี่ห้อ {b['ID']}", "active": b["Status"] is None, **audit(b)} for b in brands], "ยี่ห้อ")
     brand_ids = {b["ID"] for b in brands}
 
     unit_names = {s(u["UnitName"]) for u in rows(cur, "SELECT UnitName FROM Unit")}
@@ -339,6 +358,22 @@ def main():
         pb.upsert("stock_lots", lots, "ล็อตสต็อก")
         pb.upsert("stock_moves", moves, "ยอดยกมา")
         pb.upsert("branch_stock", bstock, "สต็อกสาขา")
+
+    # ---------- Set Reorder Point (ProductAlert) of the imported branch ----------
+    if branch:
+        alerts = rows(cur, "SELECT * FROM ProductAlert WHERE BranchNumber = %s", branch[0]["BranchNumber"])
+        pb.upsert(
+            "product_alerts",
+            [
+                {
+                    "id": rid("pa", x["PN"]), "product": rid("pn", x["PN"]), "branch": branch_id, "alert_qty": max(0, f(x["NumAlert"])), "must_have_qty": max(0, f(x["NumMustHave"])),
+                    "cancelled": x["Status"] is not None, **audit(x),
+                }
+                for x in alerts
+                if x["PN"] in pn_ids
+            ],
+            "จุดสั่งซื้อ",
+        )
 
     # ---------- bills of the last N days ----------
     since = dt.datetime.fromisoformat(a.from_date) if a.from_date else dt.datetime.now() - dt.timedelta(days=a.days)

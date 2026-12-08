@@ -27,7 +27,10 @@ const MENU = [
   { t: "Data (ข้อมูล)", items: [
     { t: "Product (สินค้า)", h: "#/products" },
     { t: "Product Extended (ส่วนเพิ่มเติมของสินค้า)", sub: [
-      { t: "กลุ่มสินค้า / ยี่ห้อ / หน่วย", h: "#/masters", m: true },
+      { t: "Product Group (กลุ่มสินค้า)", h: "#/groups" },
+      { t: "Brand (ยี่ห้อสินค้า)", h: "#/brands" },
+      { t: "Unit (หน่วย)", h: "#/units" },
+      { t: "Set Reorder Point (กำหนดจุดสั่งซื้อ / ตั้งเตือนสินค้าใกล้หมด)", h: "#/reorder" },
     ] },
     S("Service (บริการ)", 2),
     S("Embedded Barcode (ตั้งค่าบาร์โค้ดสำหรับเครื่องชั่งน้ำหนัก)", 3),
@@ -169,6 +172,10 @@ const ROUTES = {
   "/transfer": () => import("./pages/stock.js").then((m) => ({ render: m.renderTransfer })),
   "/products": () => import("./pages/products.js"),
   "/masters": () => import("./pages/masters.js"),
+  "/groups": () => import("./pages/extended.js").then((m) => ({ render: m.renderGroups })),
+  "/brands": () => import("./pages/extended.js").then((m) => ({ render: m.renderBrands })),
+  "/units": () => import("./pages/extended.js").then((m) => ({ render: m.renderUnits })),
+  "/reorder": () => import("./pages/extended.js").then((m) => ({ render: m.renderReorder })),
   "/branches": () => import("./pages/masters.js").then((m) => ({ render: m.renderBranches })),
   "/customers": () => import("./pages/contacts.js").then((m) => ({ render: m.renderCustomers })),
   "/suppliers": () => import("./pages/contacts.js").then((m) => ({ render: m.renderSuppliers })),

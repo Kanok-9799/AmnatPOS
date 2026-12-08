@@ -311,8 +311,8 @@ async function editProduct(p, { groups, brands, suppliers, clone }) {
       ${field("ชื่อสินค้า", "name", p.name, "required")}
       <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n)).join("")}</div>
       <div class="g5">${num("ราคาขายต่ำสุด", "min_price")}${NUMS.map((n) => num(`จำนวนที่ได้ราคาช่อง ${n}`, "num_price" + n)).join("")}</div>
-      <div class="g5">${num("ต้นทุนมาตรฐาน", "std_cost")}${num("จุดสั่งซื้อ", "reorder_point")}
-        ${select("กลุ่มสินค้า", "group", [["", "- ไม่ระบุกลุ่มสินค้า -"], ...groups.map((g) => [g.id, g.name])], p.group)}${select("Brand (ยี่ห้อสินค้า)", "brand", [["", "- ไม่ระบุยี่ห้อสินค้า -"], ...brands.map((g) => [g.id, g.name])], p.brand)}
+      <div class="g5">${num("ต้นทุนมาตรฐาน", "std_cost")}
+        ${select("กลุ่มสินค้า", "group", [["", "- ไม่ระบุกลุ่มสินค้า -"], ...groups.filter((g) => g.active || g.id === p.group).map((g) => [g.id, g.name])], p.group)}${select("Brand (ยี่ห้อสินค้า)", "brand", [["", "- ไม่ระบุยี่ห้อสินค้า -"], ...brands.filter((g) => g.active || g.id === p.brand).map((g) => [g.id, g.name])], p.brand)}
         ${select("Supplier หลัก", "main_supplier", [["", "-"], ...suppliers.map((g) => [g.id, g.name])], p.main_supplier)}</div>
       <div class="g3">${field("Location (ที่เก็บ)", "location", p.location)}${field("Comment", "comment", p.comment)}<span></span></div>
       <div class="row">${checkbox("จำนวนเป็นทศนิยมได้ (เช่น กิโลกรัม)", "allow_decimal", p.allow_decimal)}${checkbox("คิด VAT", "vat", p.vat)}${checkbox("สินค้าขายดี (F7)", "hot", p.hot)}${checkbox("ใช้งาน", "active", p.active)}</div>
