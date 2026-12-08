@@ -2,13 +2,16 @@
 import { api, auth, col, q } from "../api.js";
 import { $, esc, fm, fq, r2, thDate, ymd, utcStart, utcEnd, table, pager, dialog, toast, select, label, VAT_TYPES } from "../ui.js";
 import { loadUnits, pickProduct, pickContact, findByCode } from "../pick.js";
+import { branches, branchSelect } from "../branch.js";
 
 export async function render(app) {
   if (!auth.isManager) return (app.innerHTML = "<p>เฉพาะผู้จัดการ</p>");
   let s = { supplier: null, vat_type: "exclude", credit_days: 0, supplier_doc_no: "", date: ymd(), discount_pct: 0, discount_cash: 0, paid: false, comment: "", lines: [] };
+  const bsel = (await branches()).length > 1 ? await branchSelect("รับเข้าสาขา", "branch", undefined, { attrs: 'id="br"' }) : "";
   app.innerHTML = `<h2>ซื้อสินค้า (รับเข้าสต็อก)</h2>
     <div class="card"><div class="row">
       <div class="grow"><label>ผู้จำหน่าย</label><div class="row" style="gap:4px"><input id="sup" readonly placeholder="เลือกผู้จำหน่าย"><button id="supBtn" class="auto">เลือก</button></div></div>
+      ${bsel}
       <label>เลขที่บิลผู้จำหน่าย<input id="sdoc"></label>
       <label>วันที่รับ<input id="date" type="date" value="${s.date}"></label>
       ${select("ภาษี", "vat_type", VAT_TYPES, s.vat_type, 'id="vat"')}
@@ -102,6 +105,7 @@ export async function render(app) {
         body: {
           supplier: s.supplier?.id || "",
           supplier_doc_no: $("#sdoc").value,
+          branch: $("#br")?.value || "",
           date: new Date($("#date").value + "T" + new Date().toTimeString().slice(0, 8)).toISOString(),
           vat_type: s.vat_type,
           credit_days: Number($("#credit").value) || 0,

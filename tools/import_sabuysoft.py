@@ -70,6 +70,12 @@ class PB:
         r.raise_for_status()
         return r.json()["totalItems"]
 
+    def first_id(self, col):
+        r = self.s.get(f"{self.url}/api/collections/{col}/records", params={"perPage": 1, "sort": "created"})
+        r.raise_for_status()
+        items = r.json()["items"]
+        return items[0]["id"] if items else None
+
     def upsert(self, col, records, label=None):
         """Insert or update records (each must carry an id) in batches."""
         label = label or col
@@ -118,7 +124,8 @@ def main():
     cur = con.cursor()
 
     branch = rows(cur, "SELECT TOP 1 BranchNumber, Name, BranchName, RDBranchName, Address, Tel, TaxCode FROM Branch ORDER BY BranchNumber")
-    branch_id = rid("bh", branch[0]["BranchNumber"] if branch else 1)
+    # the old data goes into the shop's first branch (the one made by the setup page), so stock is not split by mistake
+    branch_id = pb.first_id("branches") or rid("bh", branch[0]["BranchNumber"] if branch else 1)
     if branch:
         b = branch[0]
         pb.upsert("branches", [{"id": branch_id, "legacy_no": b["BranchNumber"], "code": f"{b['BranchNumber']:02d}", "name": s(b["BranchName"]) or s(b["Name"]) or "สำนักงานใหญ่", "rd_branch": s(b["RDBranchName"]), "address": s(b["Address"]), "tel": s(b["Tel"]), "tax_id": s(b["TaxCode"]), "active": True}])
@@ -222,7 +229,7 @@ def main():
 
     # ---------- stock on hand: FIFO lots ----------
     print("สต็อกคงเหลือ")
-    lots, moves = [], []
+    lots, moves, bstock = [], [], []
     n = 0
     for pn, ls in by_pn.items():
         if pn not in pn_ids:
@@ -246,9 +253,11 @@ def main():
             "id": rid("mo", pn), "product": rid("pn", pn), "branch": branch_id, "type": "opening", "qty": net, "unit_cost": last_cost.get(pn, 0), "balance_after": net,
             "doc_no": "ยอดยกมาจาก SabuySoft", "note": f"นำเข้า {dt.date.today().isoformat()}",
         })
+        bstock.append({"id": rid("bs", pn), "product": rid("pn", pn), "branch": branch_id, "qty": net})
     if not a.skip_stock:
         pb.upsert("stock_lots", lots, "ล็อตสต็อก")
         pb.upsert("stock_moves", moves, "ยอดยกมา")
+        pb.upsert("branch_stock", bstock, "สต็อกสาขา")
 
     # ---------- bills of the last N days ----------
     since = dt.datetime.fromisoformat(a.from_date) if a.from_date else dt.datetime.now() - dt.timedelta(days=a.days)

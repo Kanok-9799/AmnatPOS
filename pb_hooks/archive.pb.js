@@ -75,12 +75,12 @@ $app.rootCmd.addCommand(
       $app.db().newQuery("VACUUM INTO {:f}").bind({ f: file }).execute();
 
       $app.runInTransaction((tx) => {
-        // stock balance of each product at the cutoff, from its last move before it
-        const bal = arrayOf(new DynamicModel({ product: "", balance: -0, cost: -0 }));
+        // stock balance of each product in each branch at the cutoff, from its last move before it
+        const bal = arrayOf(new DynamicModel({ product: "", branch: "", balance: -0, cost: -0 }));
         tx.db()
           .newQuery(
-            "SELECT m.product AS product, m.balance_after AS balance, m.unit_cost AS cost FROM stock_moves m " +
-              "WHERE m.created < {:c} AND m.created = (SELECT MAX(x.created) FROM stock_moves x WHERE x.product = m.product AND x.created < {:c}) GROUP BY m.product"
+            "SELECT m.product AS product, m.branch AS branch, m.balance_after AS balance, m.unit_cost AS cost FROM stock_moves m " +
+              "WHERE m.created < {:c} AND m.created = (SELECT MAX(x.created) FROM stock_moves x WHERE x.product = m.product AND x.branch = m.branch AND x.created < {:c}) GROUP BY m.product, m.branch"
           )
           .bind({ c: cutoff })
           .all(bal);
@@ -100,7 +100,7 @@ $app.rootCmd.addCommand(
         for (const b of bal) {
           if (!b.balance) continue;
           const m = new Record(movesCol);
-          m.load({ product: b.product, type: "opening", qty: b.balance, unit_cost: b.cost, balance_after: b.balance, doc_no: "ยอดยกมา " + (be + 1), note: "ปิดปี " + be });
+          m.load({ product: b.product, branch: b.branch, type: "opening", qty: b.balance, unit_cost: b.cost, balance_after: b.balance, doc_no: "ยอดยกมา " + (be + 1), note: "ปิดปี " + be });
           tx.save(m);
         }
         // the opening moves must sort before every move of the new year

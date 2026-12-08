@@ -60,7 +60,7 @@ routerAdd(
       let customer = null;
       if (body.customer) customer = tx.findRecordById("customers", body.customer);
       const level = Math.min(5, Math.max(1, parseInt(body.price_level || (customer && customer.getInt("price_level")) || 1)));
-      const branch = auth.getString("branch");
+      let branch = "";
       const when = manager && body.date ? new Date(body.date).toISOString() : new Date().toISOString();
 
       // replaced bill keeps its number, edit_count + 1 (like the old program)
@@ -72,6 +72,8 @@ routerAdd(
         old.set("status", "replaced");
         tx.save(old);
       }
+      // an edited bill stays in its own branch
+      branch = old && old.getString("branch") ? old.getString("branch") : pos.resolveBranch(tx, auth, body.branch);
 
       // build lines
       const built = [];
@@ -225,7 +227,7 @@ routerAdd(
       const cfg = pos.getSettings(tx);
       const vatType = ["exclude", "include", "none"].includes(body.vat_type) ? body.vat_type : "exclude";
       const supplier = body.supplier ? tx.findRecordById("suppliers", body.supplier) : null;
-      const branch = e.auth.getString("branch");
+      const branch = pos.resolveBranch(tx, e.auth, body.branch);
       const when = body.date ? new Date(body.date).toISOString() : new Date().toISOString();
 
       const built = lines.map((l, i) => {
@@ -307,7 +309,7 @@ routerAdd(
 );
 
 // ---------- stock adjust / count ----------
-// body: { product, mode: "set" | "delta", qty, note }   qty in the smallest unit
+// body: { product, mode: "set" | "delta", qty, note, branch? }   qty in the smallest unit, per branch
 routerAdd(
   "POST",
   "/api/pos/stock/adjust",
@@ -318,10 +320,10 @@ routerAdd(
     let result = null;
     $app.runInTransaction((tx) => {
       const p = tx.findRecordById("products", body.product);
-      const current = p.getFloat("stock_qty");
+      const branch = pos.resolveBranch(tx, e.auth, body.branch);
+      const current = pos.branchQty(tx, p.id, branch);
       const delta = pos.r4(body.mode === "set" ? pos.num(body.qty) - current : pos.num(body.qty));
       const type = body.mode === "set" ? "count" : "adjust";
-      const branch = e.auth.getString("branch");
       const docNo = pos.nextDocNo(tx, "adjust", branch);
       if (delta > 0) {
         pos.addLot(tx, p, delta, p.getFloat("last_buy_cost") || p.getFloat("std_cost"), {
@@ -330,7 +332,54 @@ routerAdd(
       } else if (delta < 0) {
         pos.consume(tx, p, -delta, { branch, type, doc_no: docNo, user: e.auth.id, note: String(body.note || "") }, true);
       }
-      result = { doc_no: docNo, before: current, after: pos.r4(current + delta), delta };
+      result = { doc_no: docNo, branch, before: current, after: pos.r4(current + delta), delta };
+    });
+    return e.json(200, result);
+  },
+  $apis.requireAuth("users")
+);
+
+// ---------- transfer between branches ----------
+// body: { from_branch?, to_branch, note, lines: [{ product, unit?, qty }] }
+// Staff send from their own branch; managers may send from any branch.
+routerAdd(
+  "POST",
+  "/api/pos/stock/transfer",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    const body = e.requestInfo().body || {};
+    const lines = Array.isArray(body.lines) ? body.lines : [];
+    if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
+    if (!body.to_branch) throw new BadRequestError("เลือกสาขาปลายทาง");
+    let result = null;
+    $app.runInTransaction((tx) => {
+      const cfg = pos.getSettings(tx);
+      const from = pos.resolveBranch(tx, e.auth, body.from_branch);
+      const toB = tx.findRecordById("branches", body.to_branch);
+      if (toB.getBool("active") === false) throw new BadRequestError("สาขาปลายทางปิดใช้งานอยู่");
+      if (toB.id === from) throw new BadRequestError("สาขาต้นทางและปลายทางต้องไม่ซ้ำกัน");
+      const docNo = pos.nextDocNo(tx, "transfer", from);
+      const note = String(body.note || "");
+      let cost = 0;
+      const items = [];
+      lines.forEach((l, i) => {
+        const p = tx.findRecordById("products", l.product);
+        let factor = 1;
+        let unitName = p.getString("unit");
+        if (l.unit) {
+          const u = tx.findRecordById("product_units", l.unit);
+          if (u.getString("product") !== p.id) throw new BadRequestError("หน่วยไม่ตรงกับสินค้า (บรรทัด " + (i + 1) + ")");
+          factor = u.getFloat("factor") || 1;
+          unitName = u.getString("name");
+        }
+        const qty = pos.num(l.qty);
+        if (qty <= 0) throw new BadRequestError("จำนวนต้องมากกว่า 0 (บรรทัด " + (i + 1) + ")");
+        const base = pos.r4(qty * factor);
+        const c = pos.transfer(tx, p, base, from, toB.id, { doc_no: docNo, user: e.auth.id, note, allowNegative: cfg.allowNegative });
+        cost += c;
+        items.push({ product: p.id, name: p.getString("name"), qty, unit: unitName, base_qty: base, cost: c });
+      });
+      result = { doc_no: docNo, from_branch: from, to_branch: toB.id, cost: pos.r2(cost), items };
     });
     return e.json(200, result);
   },
@@ -399,7 +448,7 @@ routerAdd(
 );
 
 // ---------- reports ----------
-// GET /api/pos/reports/sales?from=2026-12-01&to=2026-12-31   (dates in Thai local time)
+// GET /api/pos/reports/sales?from=2026-12-01&to=2026-12-31&branch=<id>   (dates in Thai local time, branch empty = all)
 routerAdd(
   "GET",
   "/api/pos/reports/sales",
@@ -409,24 +458,25 @@ routerAdd(
     const q = e.requestInfo().query || {};
     const from = new Date(new Date((q.from || "2000-01-01") + "T00:00:00Z").getTime() - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
     const to = new Date(new Date((q.to || "2999-12-31") + "T00:00:00Z").getTime() + 86400000 - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
+    const b = String(q.branch || "");
     const byDay = arrayOf(new DynamicModel({ day: "", bills: 0, total: -0, before_vat: -0, vat: -0, cost: -0, profit: -0 }));
     $app
       .db()
       .newQuery(
         "SELECT strftime('%Y-%m-%d', datetime(date, '+7 hours')) AS day, COUNT(*) AS bills, SUM(total) AS total, SUM(before_vat) AS before_vat, SUM(vat_amt) AS vat, SUM(cost_total) AS cost, SUM(profit) AS profit " +
-          "FROM sales WHERE status = 'active' AND date >= {:from} AND date < {:to} GROUP BY day ORDER BY day"
+          "FROM sales WHERE status = 'active' AND date >= {:from} AND date < {:to} AND ({:b} = '' OR branch = {:b}) GROUP BY day ORDER BY day"
       )
-      .bind({ from, to })
+      .bind({ from, to, b })
       .all(byDay);
     const top = arrayOf(new DynamicModel({ product: "", name: "", qty: -0, amount: -0, cost: -0 }));
     $app
       .db()
       .newQuery(
         "SELECT i.product AS product, MAX(i.name) AS name, SUM(i.base_qty) AS qty, SUM(i.amount) AS amount, SUM(i.cost) AS cost " +
-          "FROM sale_items i JOIN sales s ON s.id = i.sale WHERE s.status = 'active' AND s.date >= {:from} AND s.date < {:to} AND i.kind = 'product' " +
+          "FROM sale_items i JOIN sales s ON s.id = i.sale WHERE s.status = 'active' AND s.date >= {:from} AND s.date < {:to} AND i.kind = 'product' AND ({:b} = '' OR s.branch = {:b}) " +
           "GROUP BY i.product ORDER BY amount DESC LIMIT 50"
       )
-      .bind({ from, to })
+      .bind({ from, to, b })
       .all(top);
     return e.json(200, { by_day: byDay, top_products: top });
   },

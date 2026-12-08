@@ -2,6 +2,7 @@
 import { api, auth, col, q } from "../api.js";
 import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, pager, dialog, toast, label, PAY_METHODS, VAT_TYPES } from "../ui.js";
 import { printSale } from "../print.js";
+import { branches, branchSelect, branchName } from "../branch.js";
 
 function rangeBar(extra = "") {
   const today = ymd();
@@ -13,13 +14,16 @@ function rangeBar(extra = "") {
 }
 
 export async function render(app) {
-  app.innerHTML = `<h2>รายการขาย</h2>${rangeBar(`<label>สถานะ<select id="st"><option value="active">ปกติ</option><option value="void">ยกเลิก</option><option value="">ทั้งหมด</option></select></label>`)}
+  const blist = await branches();
+  const bsel = await branchSelect("สาขา", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' });
+  app.innerHTML = `<h2>รายการขาย</h2>${rangeBar(bsel + `<label>สถานะ<select id="st"><option value="active">ปกติ</option><option value="void">ยกเลิก</option><option value="">ทั้งหมด</option></select></label>`)}
     <div class="stats" id="stats"></div><div id="list"></div>`;
   let page = 1;
   const load = async () => {
     const parts = [`date >= ${q(utcStart($("#from").value))}`, `date < ${q(utcEnd($("#to").value))}`, `status != "replaced"`];
     const st = $("#st").value;
     if (st) parts.push(`status = ${q(st)}`);
+    if ($("#br").value) parts.push(`branch = ${q($("#br").value)}`);
     const t = $("#qq").value.trim();
     if (t) parts.push(`(doc_no ~ ${q(t)} || customer_name ~ ${q(t)})`);
     const filter = parts.join(" && ");
@@ -34,9 +38,9 @@ export async function render(app) {
       <div class="stat"><span>VAT</span><b>${fm(sum("vat_amt"))}</b></div>
       ${auth.isManager ? `<div class="stat"><span>กำไร</span><b>${fm(sum("profit"))}</b></div>` : ""}`;
     $("#list").innerHTML = table(
-      ["วันที่", "เลขที่บิล", "ลูกค้า", "ชำระ", "VAT", "#รวม", ...(auth.isManager ? ["#กำไร"] : []), "พนักงาน", "สถานะ"],
+      ["วันที่", "เลขที่บิล", ...(blist.length > 1 ? ["สาขา"] : []), "ลูกค้า", "ชำระ", "VAT", "#รวม", ...(auth.isManager ? ["#กำไร"] : []), "พนักงาน", "สถานะ"],
       r.items.map(
-        (s) => `<tr class="click ${s.status === "void" ? "void" : ""}" data-id="${s.id}"><td>${thDate(s.date)}</td><td>${esc(s.doc_no)}${s.edit_count ? ` <span class="tag">แก้ไข ${s.edit_count}</span>` : ""}</td><td>${esc(s.customer_name)}</td><td>${esc(label(PAY_METHODS, s.pay_method))}${s.pay_method === "credit" ? ` ${s.credit_days} วัน` : ""}</td><td>${esc(label(VAT_TYPES, s.vat_type))}</td><td class="n">${fm(s.total)}</td>${auth.isManager ? `<td class="n">${fm(s.profit)}</td>` : ""}<td>${esc(s.expand?.user?.name || "")}</td><td>${s.status === "void" ? '<span class="tag void">ยกเลิก</span>' : ""}</td></tr>`
+        (s) => `<tr class="click ${s.status === "void" ? "void" : ""}" data-id="${s.id}"><td>${thDate(s.date)}</td><td>${esc(s.doc_no)}${s.edit_count ? ` <span class="tag">แก้ไข ${s.edit_count}</span>` : ""}</td>${blist.length > 1 ? `<td>${esc(branchName(blist, s.branch))}</td>` : ""}<td>${esc(s.customer_name)}</td><td>${esc(label(PAY_METHODS, s.pay_method))}${s.pay_method === "credit" ? ` ${s.credit_days} วัน` : ""}</td><td>${esc(label(VAT_TYPES, s.vat_type))}</td><td class="n">${fm(s.total)}</td>${auth.isManager ? `<td class="n">${fm(s.profit)}</td>` : ""}<td>${esc(s.expand?.user?.name || "")}</td><td>${s.status === "void" ? '<span class="tag void">ยกเลิก</span>' : ""}</td></tr>`
       )
     );
     $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));

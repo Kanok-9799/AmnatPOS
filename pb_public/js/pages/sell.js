@@ -4,6 +4,7 @@ import { api, auth, col, q } from "../api.js";
 import { $, $$, esc, fm, fq, r2, dialog, confirmBox, toast, select, VAT_TYPES, PAY_METHODS } from "../ui.js";
 import { findByCode, loadUnits, pickProduct, pickContact } from "../pick.js";
 import { getSettings, printSale, paper } from "../print.js";
+import { branches, myBranch, branchName, branchQty } from "../branch.js";
 
 const DRAFT_KEY = "amnatpos.sell.draft";
 
@@ -68,8 +69,13 @@ export async function render(app) {
     if (!editing) localStorage.setItem(DRAFT_KEY, JSON.stringify(s));
   };
 
+  // the bill's branch: an edited bill keeps its own, a new bill uses the user's branch
+  const blist = await branches();
+  const sellBranch = (editing && editing.branch) || (await myBranch())?.id || "";
+
   app.innerHTML = `<div class="sell">
     <div class="head">
+      ${blist.length > 1 ? `<label>สาขา<input readonly value="${esc(branchName(blist, sellBranch))}"></label>` : ""}
       <div class="w2"><label>ลูกค้า [F4]</label><div class="row" style="gap:4px"><input id="cust" readonly style="flex:1"><button id="custBtn" class="auto">เลือก</button><button id="custClr" class="auto" title="ลูกค้าเงินสด">×</button></div></div>
       ${select("ภาษี (VAT)", "vat_type", VAT_TYPES, s.vat_type, 'id="vat"')}
       ${select("ระดับราคา", "price_level", [1, 2, 3, 4, 5].map((n) => [n, "ราคาขาย " + n]), s.price_level, 'id="lvl"')}
@@ -167,7 +173,7 @@ export async function render(app) {
               .map((u) => `<option ${u.name === l.unit ? "selected" : ""}>${esc(u.name)}</option>`)
               .join("")}</select>`
           : `<input data-f="unit" data-i="${i}" value="${esc(l.unit || "")}" style="width:70px">`;
-        const stock = isP ? l.product.stock_qty / factorOf(l) : null;
+        const stock = isP ? (l.product.branch_qty ?? l.product.stock_qty) / factorOf(l) : null;
         return `<tr>
           <td>${i + 1}</td>
           <td>${isP ? esc(l.product.code || l.product.barcode) : ""}</td>
@@ -188,7 +194,8 @@ export async function render(app) {
   }
 
   async function addProduct(product, unit, qty) {
-    const units = await loadUnits(product.id);
+    const [units, bq] = await Promise.all([loadUnits(product.id), sellBranch ? branchQty(product.id, sellBranch) : Promise.resolve(product.stock_qty)]);
+    product.branch_qty = bq;
     const unitName = unit ? unit.name : product.unit;
     // same product + unit already on the bill: add qty (like the old program)
     const same = s.lines.find((l) => l.kind === "product" && l.product.id === product.id && l.unit === unitName);

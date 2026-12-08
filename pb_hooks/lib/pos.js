@@ -33,7 +33,7 @@ function getSettings(app) {
 }
 
 // ---------- document numbers: e.g. IV691207-001 (Thai year) ----------
-const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", purchase: "RC", adjust: "AJ" };
+const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", purchase: "RC", adjust: "AJ", transfer: "TR" };
 
 function nextDocNo(app, docType, branchId, when) {
   const t = new Date((when ? new Date(when).getTime() : Date.now()) + TH_OFFSET_MS);
@@ -81,7 +81,26 @@ function nextDocNo(app, docType, branchId, when) {
   return no;
 }
 
-// ---------- stock (FIFO lots, quantities in the smallest unit) ----------
+// ---------- branches ----------
+// Which branch a request works in. Managers may pick any active branch,
+// staff always work in their own. Users without a branch fall back to the first one.
+function resolveBranch(app, auth, requested) {
+  let id = auth ? auth.getString("branch") : "";
+  if (requested && requested !== id) {
+    if (!isManager(auth)) throw new ForbiddenError("ทำรายการได้เฉพาะสาขาของตัวเอง");
+    id = requested;
+  }
+  if (!id) {
+    const first = app.findRecordsByFilter("branches", "id != ''", "created", 1, 0);
+    if (!first.length) throw new BadRequestError("ยังไม่มีสาขา");
+    id = first[0].id;
+  }
+  const b = app.findRecordById("branches", id);
+  if (b.getBool("active") === false) throw new BadRequestError("สาขา " + b.getString("name") + " ปิดใช้งานอยู่");
+  return id;
+}
+
+// ---------- stock (FIFO lots per branch, quantities in the smallest unit) ----------
 function addMove(app, p) {
   const m = new Record(app.findCollectionByNameOrId("stock_moves"));
   for (const k in p) if (p[k] !== undefined && p[k] !== null) m.set(k, p[k]);
@@ -89,25 +108,47 @@ function addMove(app, p) {
   return m;
 }
 
-function setStockQty(app, product, delta) {
-  const q = r4(product.getFloat("stock_qty") + delta);
-  product.set("stock_qty", q);
+function branchStock(app, productId, branchId) {
+  const found = app.findRecordsByFilter("branch_stock", "product = {:p} && branch = {:b}", "", 1, 0, { p: productId, b: branchId });
+  if (found.length) return found[0];
+  const r = new Record(app.findCollectionByNameOrId("branch_stock"));
+  r.set("product", productId);
+  r.set("branch", branchId);
+  r.set("qty", 0);
+  return r;
+}
+
+function branchQty(app, productId, branchId) {
+  return branchStock(app, productId, branchId).getFloat("qty");
+}
+
+// Change the stock of one branch and the product's total. Returns the branch balance.
+function setStockQty(app, product, delta, branchId) {
+  if (!branchId) throw new BadRequestError("ไม่ระบุสาขาของสต็อก");
+  const bs = branchStock(app, product.id, branchId);
+  const q = r4(bs.getFloat("qty") + delta);
+  bs.set("qty", q);
+  app.save(bs);
+  product.set("stock_qty", r4(product.getFloat("stock_qty") + delta));
   app.save(product);
   return q;
 }
 
-// Take qty out of the oldest lots first. Returns total cost (ex VAT).
-function consume(app, product, qty, ctx, allowNegative) {
+// Take qty out of the branch's oldest lots first.
+// Returns total cost (ex VAT); pieces (if given) receives {qty, unit_cost, date, vat_pct}.
+function consume(app, product, qty, ctx, allowNegative, pieces) {
+  const branch = ctx.branch;
+  if (!branch) throw new BadRequestError("ไม่ระบุสาขาของสต็อก");
   let left = r4(qty);
   let cost = 0;
-  let balance = product.getFloat("stock_qty");
+  let balance = branchQty(app, product.id, branch);
   const lots = app.findRecordsByFilter(
     "stock_lots",
-    "product = {:p} && qty_left > 0",
+    "product = {:p} && branch = {:b} && qty_left > 0",
     "date,created",
     0,
     0,
-    { p: product.id }
+    { p: product.id, b: branch }
   );
   for (const lot of lots) {
     if (left <= 0) break;
@@ -118,6 +159,7 @@ function consume(app, product, qty, ctx, allowNegative) {
     cost += take * uc;
     left = r4(left - take);
     balance = r4(balance - take);
+    if (pieces) pieces.push({ qty: take, unit_cost: uc, date: lot.getString("date"), vat_pct: lot.getFloat("vat_pct") });
     addMove(app, Object.assign({}, ctx, { product: product.id, lot: lot.id, qty: -take, unit_cost: uc, balance_after: balance }));
   }
   if (left > 0) {
@@ -127,17 +169,18 @@ function consume(app, product, qty, ctx, allowNegative) {
     const uc = product.getFloat("last_buy_cost") || product.getFloat("std_cost");
     cost += left * uc;
     balance = r4(balance - left);
-    addMove(app, Object.assign({}, ctx, { product: product.id, qty: -left, unit_cost: uc, balance_after: balance, note: "ขายเกินสต็อก" }));
+    if (pieces) pieces.push({ qty: left, unit_cost: uc, date: "", vat_pct: 0 });
+    addMove(app, Object.assign({ note: "ขายเกินสต็อก" }, ctx, { product: product.id, qty: -left, unit_cost: uc, balance_after: balance }));
   }
-  product.set("stock_qty", balance);
-  app.save(product);
+  setStockQty(app, product, -r4(qty), branch);
   return r2(cost);
 }
 
 function addLot(app, product, qty, unitCost, p) {
+  if (!p.branch) throw new BadRequestError("ไม่ระบุสาขาของสต็อก");
   const lot = new Record(app.findCollectionByNameOrId("stock_lots"));
   lot.set("product", product.id);
-  lot.set("branch", p.branch || "");
+  lot.set("branch", p.branch);
   lot.set("source", p.source);
   lot.set("source_id", p.source_id || "");
   lot.set("doc_no", p.doc_no || "");
@@ -147,10 +190,10 @@ function addLot(app, product, qty, unitCost, p) {
   lot.set("unit_cost", r4(unitCost));
   lot.set("vat_pct", p.vat_pct || 0);
   app.save(lot);
-  const balance = setStockQty(app, product, qty);
+  const balance = setStockQty(app, product, qty, p.branch);
   addMove(app, {
     product: product.id,
-    branch: p.branch || "",
+    branch: p.branch,
     lot: lot.id,
     type: p.moveType,
     qty: r4(qty),
@@ -163,6 +206,21 @@ function addLot(app, product, qty, unitCost, p) {
     note: p.note || "",
   });
   return lot;
+}
+
+// Move stock from one branch to another, keeping each lot's cost and date (FIFO order).
+function transfer(app, product, qty, fromBranch, toBranch, p) {
+  if (fromBranch === toBranch) throw new BadRequestError("สาขาต้นทางและปลายทางต้องไม่ซ้ำกัน");
+  const pieces = [];
+  const ctx = { branch: fromBranch, type: "transfer_out", doc_no: p.doc_no, user: p.user, note: p.note || "" };
+  const cost = consume(app, product, qty, ctx, p.allowNegative, pieces);
+  for (const pc of pieces) {
+    addLot(app, product, pc.qty, pc.unit_cost, {
+      branch: toBranch, source: "transfer", doc_no: p.doc_no, date: pc.date || undefined, vat_pct: pc.vat_pct,
+      moveType: "transfer_in", user: p.user, note: p.note || "",
+    });
+  }
+  return cost;
 }
 
 // Undo the stock moves of a document (sale void, purchase void).
@@ -179,29 +237,30 @@ function reverseMoves(app, refCollection, refId, moveType, user) {
     const product = app.findRecordById("products", m.getString("product"));
     const qty = m.getFloat("qty"); // negative for a sale, positive for a purchase
     const lotId = m.getString("lot");
+    const branch = m.getString("branch");
     if (qty < 0) {
       // goods come back: refill the same lot when we have it
       if (lotId) {
         const lot = app.findRecordById("stock_lots", lotId);
         lot.set("qty_left", r4(lot.getFloat("qty_left") - qty));
         app.save(lot);
-        const bal = setStockQty(app, product, -qty);
-        addMove(app, { product: product.id, branch: m.getString("branch"), lot: lotId, type: moveType, qty: -qty, unit_cost: m.getFloat("unit_cost"), balance_after: bal, ref_collection: refCollection, ref_id: refId, doc_no: m.getString("doc_no"), user });
+        const bal = setStockQty(app, product, -qty, branch);
+        addMove(app, { product: product.id, branch, lot: lotId, type: moveType, qty: -qty, unit_cost: m.getFloat("unit_cost"), balance_after: bal, ref_collection: refCollection, ref_id: refId, doc_no: m.getString("doc_no"), user });
       } else {
-        addLot(app, product, -qty, m.getFloat("unit_cost"), { source: "return", source_id: refId, doc_no: m.getString("doc_no"), moveType, ref_collection: refCollection, user, branch: m.getString("branch") });
+        addLot(app, product, -qty, m.getFloat("unit_cost"), { source: "return", source_id: refId, doc_no: m.getString("doc_no"), moveType, ref_collection: refCollection, user, branch });
       }
     } else if (qty > 0) {
       // goods leave again: only the part of the lot that is still unsold can be removed
       const lot = lotId ? app.findRecordById("stock_lots", lotId) : null;
       if (lot && lot.getFloat("qty_left") < qty - 0.00001) {
-        throw new BadRequestError("ยกเลิกไม่ได้ เพราะสินค้า " + product.getString("name") + " จากบิลนี้ถูกขายไปแล้วบางส่วน");
+        throw new BadRequestError("ยกเลิกไม่ได้ เพราะสินค้า " + product.getString("name") + " จากบิลนี้ถูกขายหรือโอนไปแล้วบางส่วน");
       }
       if (lot) {
         lot.set("qty_left", r4(lot.getFloat("qty_left") - qty));
         app.save(lot);
       }
-      const bal = setStockQty(app, product, -qty);
-      addMove(app, { product: product.id, branch: m.getString("branch"), lot: lotId, type: moveType, qty: -qty, unit_cost: m.getFloat("unit_cost"), balance_after: bal, ref_collection: refCollection, ref_id: refId, doc_no: m.getString("doc_no"), user });
+      const bal = setStockQty(app, product, -qty, branch);
+      addMove(app, { product: product.id, branch, lot: lotId, type: moveType, qty: -qty, unit_cost: m.getFloat("unit_cost"), balance_after: bal, ref_collection: refCollection, ref_id: refId, doc_no: m.getString("doc_no"), user });
     }
   }
 }
@@ -230,4 +289,4 @@ function billTotals(lines, opt) {
   return { subtotal, discount_amt: discount, charge_amt: charge, before_vat: beforeVat, vat_amt: vat, total };
 }
 
-module.exports = { r2, r4, num, role, isManager, getSettings, nextDocNo, consume, addLot, addMove, reverseMoves, billTotals, TH_OFFSET_MS };
+module.exports = { r2, r4, num, role, isManager, getSettings, nextDocNo, resolveBranch, branchQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };

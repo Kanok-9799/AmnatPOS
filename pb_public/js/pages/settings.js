@@ -8,6 +8,7 @@ const DOC_TYPES = [
   ["sale_iv", "ขาย: ใบกำกับภาษีเต็มรูป", "IV"],
   ["purchase", "ซื้อ: ใบรับสินค้า", "RC"],
   ["adjust", "ปรับปรุงสต็อก", "AJ"],
+  ["transfer", "โอนสินค้าระหว่างสาขา", "TR"],
 ];
 
 export async function render(app) {

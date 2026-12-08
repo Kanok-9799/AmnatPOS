@@ -1,6 +1,7 @@
 // Reports: sales & profit, stock left, reorder point, removed lines, login times
 import { api, col, q } from "../api.js";
 import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, toast, select } from "../ui.js";
+import { branchSelect } from "../branch.js";
 
 function csvDownload(name, rows) {
   const csv = "﻿" + rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
@@ -15,12 +16,13 @@ export async function render(app) {
   first.setDate(1);
   app.innerHTML = `<h2>รายงานยอดขายและกำไร</h2><div class="toolbar">
     <label>ตั้งแต่<input type="date" id="from" value="${ymd(first)}"></label><label>ถึง<input type="date" id="to" value="${ymd()}"></label>
+    ${await branchSelect("สาขา", "b", "", { withAll: true, attrs: 'id="br"' })}
     ${select("สรุป", "g", [["day", "รายวัน"], ["month", "รายเดือน"], ["year", "รายปี"]], "day", 'id="grp"')}
     <button id="go" class="p">แสดง</button><button id="csv">ส่งออก Excel (CSV)</button></div>
-    <div class="stats" id="stats"></div><div class="row" style="align-items:flex-start"><div class="card grow" id="days"></div><div class="card grow" id="top"></div></div>`;
+    <div class="stats" id="stats"></div><div class="row" style="align-items:flex-start"><div class="card grow" id="days"></div><div class="card grow" id="topp"></div></div>`;
   let last = null;
   const load = async () => {
-    const r = await api("/pos/reports/sales", { query: { from: $("#from").value, to: $("#to").value } });
+    const r = await api("/pos/reports/sales", { query: { from: $("#from").value, to: $("#to").value, branch: $("#br").value } });
     const g = $("#grp").value;
     const key = (d) => (g === "month" ? d.slice(0, 7) : g === "year" ? d.slice(0, 4) : d);
     const map = new Map();
@@ -35,7 +37,7 @@ export async function render(app) {
     const thKey = (k) => { const [y, m, d] = k.split("-"); return [d, m, y && String(+y + 543)].filter(Boolean).join("/"); };
     $("#stats").innerHTML = `<div class="stat"><span>บิล</span><b>${sum("bills")}</b></div><div class="stat"><span>ยอดขายรวม VAT</span><b>${fm(sum("total"))}</b></div><div class="stat"><span>ยอดขายก่อน VAT</span><b>${fm(sum("before_vat"))}</b></div><div class="stat"><span>ทุน</span><b>${fm(sum("cost"))}</b></div><div class="stat"><span>กำไรขั้นต้น</span><b>${fm(sum("profit"))}</b></div><div class="stat"><span>% กำไร</span><b>${sum("before_vat") ? fm((sum("profit") / sum("before_vat")) * 100, 1) : "0"}%</b></div>`;
     $("#days").innerHTML = "<h3>ยอดขาย</h3>" + table(["ช่วง", "#บิล", "#ยอดขาย", "#ก่อน VAT", "#VAT", "#ทุน", "#กำไร"], rows.map((d) => `<tr><td>${thKey(d.k)}</td><td class="n">${d.bills}</td><td class="n">${fm(d.total)}</td><td class="n">${fm(d.before_vat)}</td><td class="n">${fm(d.vat)}</td><td class="n">${fm(d.cost)}</td><td class="n">${fm(d.profit)}</td></tr>`));
-    $("#top").innerHTML = "<h3>สินค้าขายดี 50 อันดับ</h3>" + table(["สินค้า", "#จำนวน (หน่วยเล็ก)", "#ยอดขาย", "#ทุน"], r.top_products.map((p) => `<tr><td>${esc(p.name)}</td><td class="n">${fq(p.qty)}</td><td class="n">${fm(p.amount)}</td><td class="n">${fm(p.cost)}</td></tr>`));
+    $("#topp").innerHTML = "<h3>สินค้าขายดี 50 อันดับ</h3>" + table(["สินค้า", "#จำนวน (หน่วยเล็ก)", "#ยอดขาย", "#ทุน"], r.top_products.map((p) => `<tr><td>${esc(p.name)}</td><td class="n">${fq(p.qty)}</td><td class="n">${fm(p.amount)}</td><td class="n">${fm(p.cost)}</td></tr>`));
     last = { rows, top: r.top_products, thKey };
   };
   $("#go").addEventListener("click", () => load().catch((e) => toast(e.message, "err")));
@@ -47,24 +49,47 @@ export async function render(app) {
 }
 
 export async function renderStock(app) {
-  app.innerHTML = `<h2>สินค้าคงเหลือ และมูลค่า</h2><p class="mut">มูลค่าคิดจากล็อตที่ยังเหลือ (ทุนไม่รวม VAT, เข้าก่อนออกก่อน)</p><div class="toolbar"><button id="csv">ส่งออก Excel (CSV)</button></div><div id="list">กำลังคำนวณ...</div>`;
-  const [products, lots] = await Promise.all([
-    col("products").all({ filter: "active = true && stock_qty != 0", sort: "name", fields: "id,code,name,unit,stock_qty,last_buy_cost" }),
-    col("stock_lots").all({ filter: "qty_left > 0", fields: "product,qty_left,unit_cost" }),
-  ]);
-  const val = new Map();
-  for (const l of lots) val.set(l.product, (val.get(l.product) || 0) + l.qty_left * l.unit_cost);
-  const rows = products.map((p) => ({ ...p, value: val.get(p.id) || 0 }));
-  const total = rows.reduce((a, r) => a + r.value, 0);
-  $("#list").innerHTML = `<div class="stats"><div class="stat"><span>รายการที่มีสต็อก</span><b>${rows.length}</b></div><div class="stat"><span>มูลค่าสต็อกรวม</span><b>${fm(total)}</b></div></div>` +
-    table(["รหัส", "สินค้า", "#คงเหลือ", "หน่วย", "#มูลค่า"], rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n ${r.stock_qty < 0 ? "low" : ""}">${fq(r.stock_qty)}</td><td>${esc(r.unit)}</td><td class="n">${fm(r.value)}</td></tr>`));
-  $("#csv").addEventListener("click", () => csvDownload("stock.csv", [["รหัส", "สินค้า", "คงเหลือ", "หน่วย", "มูลค่า"], ...rows.map((r) => [r.code, r.name, r.stock_qty, r.unit, r.value.toFixed(2)])]));
+  app.innerHTML = `<h2>สินค้าคงเหลือ และมูลค่า</h2><p class="mut">มูลค่าคิดจากล็อตที่ยังเหลือ (ทุนไม่รวม VAT, เข้าก่อนออกก่อน)</p><div class="toolbar">${await branchSelect("สาขา", "b", "", { withAll: true, attrs: 'id="br"' })}<button id="csv">ส่งออก Excel (CSV)</button></div><div id="list">กำลังคำนวณ...</div>`;
+  let rows = [];
+  const load = async () => {
+    $("#list").textContent = "กำลังคำนวณ...";
+    const br = $("#br").value;
+    const [products, lots, bs] = await Promise.all([
+      col("products").all({ filter: "active = true", sort: "name", fields: "id,code,name,unit,stock_qty" }),
+      col("stock_lots").all({ filter: "qty_left > 0" + (br ? ` && branch = ${q(br)}` : ""), fields: "product,qty_left,unit_cost" }),
+      br ? col("branch_stock").all({ filter: `branch = ${q(br)} && qty != 0`, fields: "product,qty" }) : Promise.resolve(null),
+    ]);
+    const val = new Map();
+    for (const l of lots) val.set(l.product, (val.get(l.product) || 0) + l.qty_left * l.unit_cost);
+    const qty = bs ? new Map(bs.map((x) => [x.product, x.qty])) : null;
+    rows = products.map((p) => ({ ...p, qty: qty ? qty.get(p.id) || 0 : p.stock_qty, value: val.get(p.id) || 0 })).filter((r) => r.qty !== 0);
+    const total = rows.reduce((a, r) => a + r.value, 0);
+    $("#list").innerHTML = `<div class="stats"><div class="stat"><span>รายการที่มีสต็อก</span><b>${rows.length}</b></div><div class="stat"><span>มูลค่าสต็อกรวม</span><b>${fm(total)}</b></div></div>` +
+      table(["รหัส", "สินค้า", "#คงเหลือ", "หน่วย", "#มูลค่า"], rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n ${r.qty < 0 ? "low" : ""}">${fq(r.qty)}</td><td>${esc(r.unit)}</td><td class="n">${fm(r.value)}</td></tr>`));
+  };
+  $("#br").addEventListener("change", () => load().catch((e) => toast(e.message, "err")));
+  $("#csv").addEventListener("click", () => csvDownload("stock.csv", [["รหัส", "สินค้า", "คงเหลือ", "หน่วย", "มูลค่า"], ...rows.map((r) => [r.code, r.name, r.qty, r.unit, r.value.toFixed(2)])]));
+  await load();
 }
 
 export async function renderReorder(app) {
-  const items = await col("products").all({ filter: "active = true && reorder_point > 0 && stock_qty <= reorder_point", sort: "name", expand: "main_supplier" });
-  app.innerHTML = `<h2>จุดสั่งซื้อ / สินค้าใกล้หมด</h2><p class="mut">สินค้าที่คงเหลือไม่เกินจุดสั่งซื้อ (ตั้งจุดสั่งซื้อได้ที่หน้าข้อมูลสินค้า)</p>` +
-    table(["รหัส", "สินค้า", "#คงเหลือ", "#จุดสั่งซื้อ", "หน่วย", "ผู้จำหน่ายหลัก"], items.map((p) => `<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n low">${fq(p.stock_qty)}</td><td class="n">${fq(p.reorder_point)}</td><td>${esc(p.unit)}</td><td>${esc(p.expand?.main_supplier?.name || "")}</td></tr>`), "ไม่มีสินค้าต่ำกว่าจุดสั่งซื้อ");
+  app.innerHTML = `<h2>จุดสั่งซื้อ / สินค้าใกล้หมด</h2><p class="mut">สินค้าที่คงเหลือไม่เกินจุดสั่งซื้อ (ตั้งจุดสั่งซื้อได้ที่หน้าข้อมูลสินค้า) เลือกสาขาเพื่อดูว่าสาขาไหนของใกล้หมด</p>
+    <div class="toolbar">${await branchSelect("สาขา", "b", "", { withAll: true, attrs: 'id="br"' })}</div><div id="list"></div>`;
+  const load = async () => {
+    const br = $("#br").value;
+    let items;
+    if (br) {
+      const rows = await col("products").all({ filter: "active = true && reorder_point > 0", sort: "name", expand: "main_supplier" });
+      const bs = await col("branch_stock").all({ filter: `branch = ${q(br)}`, fields: "product,qty" });
+      const m = new Map(bs.map((x) => [x.product, x.qty]));
+      items = rows.map((p) => ({ ...p, qty: m.get(p.id) || 0 })).filter((p) => p.qty <= p.reorder_point);
+    } else {
+      items = (await col("products").all({ filter: "active = true && reorder_point > 0 && stock_qty <= reorder_point", sort: "name", expand: "main_supplier" })).map((p) => ({ ...p, qty: p.stock_qty }));
+    }
+    $("#list").innerHTML = table(["รหัส", "สินค้า", "#คงเหลือ", "#จุดสั่งซื้อ", "หน่วย", "ผู้จำหน่ายหลัก"], items.map((p) => `<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n low">${fq(p.qty)}</td><td class="n">${fq(p.reorder_point)}</td><td>${esc(p.unit)}</td><td>${esc(p.expand?.main_supplier?.name || "")}</td></tr>`), "ไม่มีสินค้าต่ำกว่าจุดสั่งซื้อ");
+  };
+  $("#br").addEventListener("change", () => load().catch((e) => toast(e.message, "err")));
+  await load();
 }
 
 function rangePage(app, title, loader) {

@@ -24,11 +24,14 @@ function doPrint(html) {
 }
 
 export async function printSale(saleId, kind = "receipt") {
-  const [sale, items, s] = await Promise.all([
-    col("sales").get(saleId, { expand: "customer,user" }),
+  const [sale, items, s0] = await Promise.all([
+    col("sales").get(saleId, { expand: "customer,user,branch" }),
     col("sale_items").all({ filter: `sale = "${saleId}"`, sort: "line" }),
     getSettings(),
   ]);
+  // each branch prints its own address and Revenue Department branch number when it has them
+  const b = sale.expand?.branch || {};
+  const s = Object.assign({}, s0, b.address ? { company_address: b.address } : {}, b.rd_branch ? { company_rd_branch: b.rd_branch } : {}, b.tel ? { company_tel: b.tel } : {});
   doPrint(kind === "invoice" ? invoiceHtml(sale, items, s) : receiptHtml(sale, items, s));
 }
 
