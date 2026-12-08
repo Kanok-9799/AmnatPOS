@@ -398,7 +398,7 @@ export async function render(app) {
   }
   let shipAddrs = [];
   async function loadShipAddrs() {
-    shipAddrs = s.customer ? await col("customer_addresses").all({ filter: `customer = ${q(s.customer.id)}`, sort: "label" }).catch(() => []) : [];
+    shipAddrs = s.customer ? await col("customer_addresses").all({ filter: `customer = ${q(s.customer.id)} && active = true`, sort: "-use_default,legacy_id" }).catch(() => []) : [];
     $("#shipPick").innerHTML = `<option value="">${shipAddrs.length ? "— เลือกจากที่อยู่ลูกค้า —" : "— ลูกค้านี้ไม่มีที่อยู่ส่งของที่บันทึกไว้ —"}</option>` + shipAddrs.map((a, i) => `<option value="${i}">${esc(a.label || a.address)}</option>`).join("");
   }
   // [F4] Barcode ลูกค้า: scan or type the customer's barcode / code
@@ -462,11 +462,24 @@ export async function render(app) {
     });
   }
 
+  // Add Service: pick from Data > Service (บริการ), price by the bill's price level; the amount can be changed
   async function addText() {
+    const svcs = await col("services").all({ filter: "active = true", sort: "legacy_id,name" }).catch(() => []);
+    const lvl = s.price_level || 1;
     const r = await dialog({
-      title: "เพิ่มค่าบริการ / ค่ารถ",
-      body: `<label>รายการ<input name="name" value="ค่ารถ" required autofocus></label><div class="g2"><label>จำนวนเงิน<input name="price" type="number" step="any" min="0" required></label><label class="chk" style="align-self:end"><input name="vat" type="checkbox" checked> คิด VAT</label></div>`,
+      title: "Add Service (เพิ่มบริการ)",
+      body: `<label>บริการ<select name="svc"><option value="">- พิมพ์เอง -</option>${svcs.map((v, i) => `<option value="${i}">${esc(v.name)}${v["price" + lvl] ? ` (${fm(v["price" + lvl])})` : ""}</option>`).join("")}</select></label>
+        <label>รายการ<input name="name" required autofocus></label><div class="g2"><label>จำนวนเงิน<input name="price" type="number" step="any" min="0" required></label><label class="chk" style="align-self:end"><input name="vat" type="checkbox" checked> คิด VAT</label></div>`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "เพิ่ม", value: "ok", cls: "p", submit: true }],
+      onOpen(dlg) {
+        $("[name=svc]", dlg).addEventListener("change", (e) => {
+          const v = svcs[e.target.value];
+          if (!v) return;
+          $("[name=name]", dlg).value = v.name;
+          $("[name=price]", dlg).value = v["price" + lvl] || "";
+          $("[name=price]", dlg).focus();
+        });
+      },
       onSubmit: (dlg) => ({ name: $("[name=name]", dlg).value.trim(), price: Number($("[name=price]", dlg).value), vat: $("[name=vat]", dlg).checked }),
     });
     if (r) {

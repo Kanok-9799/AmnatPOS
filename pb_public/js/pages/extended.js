@@ -1,7 +1,7 @@
 // Data > Product Extended (ส่วนเพิ่มเติมของสินค้า), laid out like SabuySoft's windows:
 // Product Group (กลุ่มสินค้า), Brand (ยี่ห้อสินค้า), Unit (หน่วย), Set Reorder Point (กำหนดจุดสั่งซื้อ / ตั้งเตือนสินค้าใกล้หมด)
 import { auth, col, q } from "../api.js";
-import { $, $$, esc, fq, thDate, dialog, toast, field, select, confirmBox } from "../ui.js";
+import { $, $$, esc, fm, fq, thDate, dialog, toast, field, select, confirmBox } from "../ui.js";
 import { branches, myBranch } from "../branch.js";
 import { pickProduct } from "../pick.js";
 
@@ -294,5 +294,103 @@ export async function renderReorder(app) {
     tr.classList.toggle("sel", picked.has(r.id));
   });
   paintBranch();
+  paint();
+}
+
+// ---------- Service (บริการ) ----------
+// Service lines for the sell page's Add Service (ค่าขนส่ง, ค่ารถ, ค่าบริการติดตั้ง ...)
+export async function renderServices(app) {
+  app.className = "full";
+  const mgr = auth.isManager;
+  const groups = await col("product_groups").all({ sort: "name" });
+  app.innerHTML = `<div class="ssp cyan">
+    <div class="sfilter">
+      <label class="w3">Service Name (ชื่อบริการ)<input id="f_name" autofocus></label>
+      ${select("Product Group (กลุ่มสินค้า)", "f_group", [["", "ไม่ระบุกลุ่มสินค้า"], ...groups.map((g) => [g.id, g.name])], "", 'id="f_group"').replace("<label>", '<label class="w3">')}
+      ${select("Status", "f_status", STATUS, "1", 'id="f_status"').replace("<label>", '<label class="w3">')}
+    </div>
+    <div class="cap"><span>Service Detail (รายการ บริการ)</span><span id="cnt">${count(0)}</span></div>
+    <div class="grid" id="grid"></div>
+    <div class="btnrow">
+      <button type="button" id="b_add" class="ic">${ADD} Add (เพิ่มบริการ)</button>
+      <button type="button" id="b_edit" class="ic">${EDIT} Edit (แก้ไขบริการ)</button>
+      <button type="button" id="b_cancel" class="ic">${DEL} Cancel (ยกเลิกบริการ)</button>
+      <span class="sp"></span>
+      <button type="button" id="b_search" class="ic plain">${SEARCH} Search (ค้นหา)</button>
+    </div>
+    <div class="btnrow"><span style="width:120px"></span><button type="button" id="b_close" class="cancelbtn">✖ Close</button></div>
+  </div>`;
+  let items = [];
+  let sel = -1;
+  const heads = ["รหัสบริการ", "ชื่อบริการ", "#ราคาขาย 1", "#ราคาขาย 2", "#ราคาขาย 3", "#ราคาขาย 4", "#ราคาขาย 5", "กลุ่มสินค้า", "Hot Product", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"];
+  const paint = () => {
+    $("#grid").innerHTML = `<table><thead><tr>${heads.map(head).join("")}</tr></thead><tbody>${items
+      .map(
+        (r, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${r.active ? "" : "void"}"><td class="n">${r.legacy_id || ""}</td><td class="nm">${esc(r.name)}</td>${[1, 2, 3, 4, 5].map((n) => `<td class="n">${fm(r["price" + n])}</td>`).join("")}
+        <td>${esc(r.expand?.group?.name || "")}</td><td class="c">${r.hot ? "✔" : ""}</td><td>${r.active ? "" : "ยกเลิก"}</td><td>${who(r, "created_by")}</td><td>${when(r.ctime)}</td><td>${who(r, "updated_by")}</td><td>${when(r.utime)}</td></tr>`
+      )
+      .join("")}</tbody></table>`;
+    $("#cnt").textContent = count(items.length);
+  };
+  const search = async () => {
+    const parts = [];
+    $("#f_name").value.trim().split(/\s+/).filter(Boolean).forEach((w) => parts.push(`name ~ ${q(w)}`));
+    if ($("#f_group").value) parts.push(`group = ${q($("#f_group").value)}`);
+    if ($("#f_status").value) parts.push(`active = ${$("#f_status").value === "1"}`);
+    items = await col("services").all({ filter: parts.join(" && "), sort: "legacy_id,name", expand: "group,created_by,updated_by" });
+    sel = items.length ? 0 : -1;
+    paint();
+  };
+  const guard = () => (mgr ? true : (toast("เฉพาะผู้จัดการ", "err"), false));
+  const open = async (r) => {
+    if (!guard()) return;
+    const isNew = !r;
+    r = r || { active: true };
+    const num = (label, name) => field(label, name, r[name] ?? 0, 'type="number" step="any"');
+    const data = await dialog({
+      title: isNew ? "Add (เพิ่มบริการ)" : "Edit (แก้ไขบริการ)",
+      wide: true,
+      body: `${field("ชื่อบริการ", "name", r.name, "required autofocus")}
+        <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n)).join("")}</div>
+        <div class="g2">${select("กลุ่มสินค้า", "group", [["", "ไม่ระบุกลุ่มสินค้า"], ...groups.filter((g) => g.active || g.id === r.group).map((g) => [g.id, g.name])], r.group || "")}
+        <label class="chk" style="align-self:end"><input type="checkbox" name="hot" ${r.hot ? "checked" : ""}> Hot Product</label></div>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
+      onSubmit: (dlg) => ({
+        name: $("[name=name]", dlg).value.trim(),
+        ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => ["price" + n, Number($(`[name=price${n}]`, dlg).value) || 0])),
+        group: $("[name=group]", dlg).value,
+        hot: $("[name=hot]", dlg).checked,
+      }),
+    });
+    if (!data) return;
+    if (isNew) {
+      const last = await col("services").list({ sort: "-legacy_id", perPage: 1, skipTotal: 1 });
+      await col("services").create({ ...data, active: true, legacy_id: (last.items[0]?.legacy_id || 0) + 1 });
+      $("#f_name").value = data.name;
+    } else await col("services").update(r.id, data);
+    await search();
+  };
+  const cancel = async () => {
+    const r = items[sel];
+    if (!r) return toast("เลือกบริการก่อน", "err");
+    if (!guard()) return;
+    const msg = r.active ? `ยกเลิกบริการ "${r.name}"?` : `"${r.name}" ถูกยกเลิกอยู่ นำกลับมาใช้?`;
+    if (!(await confirmBox(msg, r.active ? "ยกเลิก" : "นำกลับมาใช้"))) return;
+    await col("services").update(r.id, { active: !r.active });
+    await search();
+  };
+  const run = (fn) => () => fn().catch((e) => toast(e.message, "err"));
+  const pickedOrWarn = (fn) => () => (items[sel] ? fn(items[sel]) : (toast("เลือกบริการก่อน", "err"), Promise.resolve()));
+  $("#b_add").addEventListener("click", run(() => open(null)));
+  $("#b_edit").addEventListener("click", run(pickedOrWarn(open)));
+  $("#b_cancel").addEventListener("click", run(cancel));
+  $("#b_search").addEventListener("click", run(search));
+  $("#b_close").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/sell")));
+  $(".sfilter").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(search)(); } });
+  $("#grid").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-i]");
+    if (tr) { sel = +tr.dataset.i; $$("#grid tbody tr").forEach((x) => x.classList.toggle("sel", +x.dataset.i === sel)); }
+  });
+  $("#grid").addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-i]")) run(pickedOrWarn(open))(); });
   paint();
 }

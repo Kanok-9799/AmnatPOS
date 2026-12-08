@@ -5,7 +5,7 @@ Import data from the old SabuySoft "NewStock" SQL Server database into AmnatPOS 
 What is imported
   - product groups, brands, units, products (+ extra units with their barcodes and prices)
   - reorder points (Set Reorder Point / ProductAlert) of the imported branch
-  - customers (+ shipping addresses), suppliers
+  - customers (+ shipping addresses, more contact names), suppliers (+ more contact names), services
   - staff (Officer) as users who log in with their old user name; they set a new password on first
     log in, after an admin gives each one a temporary password (SabuySoft passwords cannot be read back)
   - stock on hand as FIFO lots with their cost (ex VAT), one "opening" stock move per product
@@ -91,6 +91,16 @@ class PB:
             if page >= j.get("totalPages", 1):
                 return out
             page += 1
+
+    def delete(self, col, ids):
+        for i in range(0, len(ids), 200):
+            reqs = [{"method": "DELETE", "url": f"/api/collections/{col}/records/{x}"} for x in ids[i : i + 200]]
+            if reqs and not self.dry:
+                r = self.s.post(f"{self.url}/api/batch", json={"requests": reqs})
+                if r.status_code != 200:
+                    sys.exit(f"ลบ {col} เดิมไม่สำเร็จ: {r.text[:2000]}")
+        if ids:
+            print(f"  ลบ {col} เดิมที่ผิด: {len(ids)}")
 
     def upsert(self, col, records, label=None):
         """Insert or update records (each must carry an id) in batches."""
@@ -232,6 +242,7 @@ def main():
     unit_names.discard("")
     pb.upsert("units", [{"id": rid("un", i + 1), "name": n[:40]} for i, n in enumerate(sorted(unit_names))], "หน่วย")
 
+    currency = {c["ID"]: s(c["Name"]) for c in rows(cur, "SELECT ID, Name FROM Currency")}
     sups = rows(cur, "SELECT * FROM Supplier")
     pb.upsert(
         "suppliers",
@@ -240,6 +251,7 @@ def main():
                 "id": rid("su", x["SupplierNumber"]), "legacy_no": x["SupplierNumber"], "code": s(x["SupplierCode"]), "name": s(x["Name"]) or f"ผู้จำหน่าย {x['SupplierNumber']}",
                 "rd_branch": s(x["RDBranchName"]), "contact": s(x["ContactName"]), "address": s(x["Address"]), "tel": s(x["Tel"]), "mobile": s(x["Mobile"]), "fax": s(x["Fax"]),
                 "tax_id": s(x["TaxCode"])[:20], "credit_days": x["Credit"] or 0, "discount_pct": f(x["DiscountP"]), "active": x["Status"] is None,
+                "po_limit": max(0, f(x["POCreditMoney"])), "advance_cn": f(x["AdvanceCN"]), "currency": currency.get(x["CurrencyID"], "บาท"), **audit(x),
             }
             for x in sups
         ],
@@ -257,7 +269,7 @@ def main():
                 "email": s(c["EMail"]) if "@" in s(c["EMail"]) else "", "address": s(c["Address"]) or s(c["StreetAddress"]), "sub_district": s(c["SubDistrict"]),
                 "district": s(c["District"]), "province": s(c["Province"]), "zipcode": s(c["ZipCode"])[:10], "tel": s(c["Tel"]), "mobile": s(c["Mobile"]), "fax": s(c["Fax"]),
                 "credit_days": c["Credit"] or 0, "credit_limit": max(0, c["LimitCreditMoney"] or 0), "discount_pct": f(c["DiscountP"]), "price_level": min(5, max(1, c["PriceType"] or 1)),
-                "comment": s(c["Comment"]), "active": c["Status"] is None,
+                "comment": s(c["Comment"]), "active": c["Status"] is None, "advance_cn": f(c["AdvanceCN"]), **audit(c),
             }
             for c in custs
         ],
@@ -265,8 +277,43 @@ def main():
     )
     cust_ids = {c["CustomerNumber"] for c in custs}
     cust_name = {c["CustomerNumber"]: s(c["Name"]) for c in custs}
-    addrs = rows(cur, "SELECT * FROM CustomerShippingAddress WHERE Status IS NULL")
-    pb.upsert("customer_addresses", [{"id": rid("ca", x["ID"]), "customer": rid("cu", x["CustomerNumber"]), "address": s(x["ShippingAddress"])} for x in addrs if x["CustomerNumber"] in cust_ids], "ที่อยู่จัดส่ง")
+    # ShippingAddress.ID and the contact IDs count from 1 for each customer/supplier, so the record id uses both numbers
+    pair = lambda parent, n: parent * 1000 + n
+    addrs = rows(cur, "SELECT * FROM CustomerShippingAddress")
+    keep = {rid("ca", pair(x["CustomerNumber"], x["ID"])) for x in addrs}
+    # earlier versions used the ID alone, which mixed up addresses of different customers: remove those
+    pb.delete("customer_addresses", [i for i in pb.ids("customer_addresses") if i.startswith("ca") and i not in keep])
+    pb.upsert(
+        "customer_addresses",
+        [
+            {"id": rid("ca", pair(x["CustomerNumber"], x["ID"])), "legacy_id": x["ID"], "customer": rid("cu", x["CustomerNumber"]), "address": s(x["ShippingAddress"]), "use_default": x["UseDefault"] == 1, "active": x["Status"] is None, **audit(x)}
+            for x in addrs
+            if x["CustomerNumber"] in cust_ids
+        ],
+        "ที่อยู่จัดส่ง",
+    )
+    for table, col, parent, prefix, ids in (("SupplierContact", "supplier", "SupplierNumber", "sc", sup_ids), ("CustomerContact", "customer", "CustomerNumber", "cc", cust_ids)):
+        pb.upsert(
+            col + "_contacts",
+            [
+                {"id": rid(prefix, pair(x[parent], x["ID"])), "legacy_id": x["ID"], col: rid(col[:2], x[parent]), "name": s(x["Name"]) or "-", "active": x["Status"] is None, **audit(x)}
+                for x in rows(cur, f"SELECT * FROM {table}")
+                if x[parent] in ids
+            ],
+            "ผู้ติดต่อเพิ่มเติม",
+        )
+    svc = rows(cur, "SELECT * FROM Service")
+    pb.upsert(
+        "services",
+        [
+            {
+                "id": rid("sv", x["SVN"]), "legacy_id": x["SVN"], "name": s(x["Name"]) or f"บริการ {x['SVN']}", **{f"price{i}": f(x[f"Price{i}"]) for i in range(1, 6)},
+                "group": rid("gr", x["GroupID"]) if x["GroupID"] in group_ids else "", "hot": x["HotProduct"] == 1, "active": x["Status"] is None, **audit(x),
+            }
+            for x in svc
+        ],
+        "บริการ",
+    )
 
     # ---------- products ----------
     print("สินค้า")

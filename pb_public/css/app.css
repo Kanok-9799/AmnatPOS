@@ -82,6 +82,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .dlg-body { margin: 6px 0 12px; display: grid; gap: 10px; }
 .dlg-body .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .dlg-body .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.dlg-body .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .dlg-body .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .dlg-btns { display: flex; gap: 8px; justify-content: flex-end; }
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 100; max-width: 90vw; }
@@ -290,3 +291,15 @@ td.sel { background: #eef5ff; }
 .ssp .pink { background: #ffc0cb; border: 1px solid #d88; }
 .ssp .yellow { background: #fde98a; border: 1px solid #c9b94f; }
 .ssp .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; padding: 4px 34px; font-size: 15px; }
+.ssp .sfilter .w4 { grid-column: span 5; }
+.ssp .grid td.addr { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.ssp.contact { grid-template-rows: auto auto 1fr auto auto 270px; }
+.ssp .cbottom { display: grid; grid-template-columns: 290px 1fr; gap: 10px; min-height: 0; margin-top: 4px; }
+.ssp .cbottom .leftcol { display: grid; grid-template-rows: 1fr auto; gap: 6px; }
+.ssp .cbottom .pic { border: 2px inset #ddd; }
+.ssp .cbottom .closecell { display: flex; justify-content: flex-end; }
+.ssp .cbottom .rightcol { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.ssp .tabs { display: flex; gap: 2px; }
+.ssp .tabs button { background: transparent; border: 1px solid transparent; border-bottom: 0; padding: 3px 8px; font-size: 14px; border-radius: 3px 3px 0 0; }
+.ssp .tabs button.on { background: #fff; border-color: #bbb; }
+.ssp .tpanel { background: #b2ebf2; padding: 6px; display: grid; grid-template-rows: auto 1fr auto; gap: 4px; min-height: 0; }
