@@ -40,6 +40,32 @@ routerAdd("POST", "/api/pos/setup", (e) => {
   return e.json(200, { ok: true });
 });
 
+// ---------- new staff register themselves; an admin approves them (Data > Officer) ----------
+routerAdd("POST", "/api/pos/register", (e) => {
+  const body = e.requestInfo().body || {};
+  const name = String(body.name || "").trim();
+  const username = String(body.username || "").trim();
+  const email = String(body.email || "").trim();
+  const password = String(body.password || "");
+  if (!name) throw new BadRequestError("กรอกชื่อ-นามสกุล");
+  if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) throw new BadRequestError("ชื่อผู้ใช้ใช้ตัวอังกฤษ ตัวเลข . _ - ได้ 3-40 ตัว");
+  if (password.length < 8) throw new BadRequestError("รหัสผ่านอย่างน้อย 8 ตัว");
+  // a public form: cap how many requests can wait, so it cannot be flooded
+  if ($app.countRecords("users", $dbx.hashExp({ pending: true })) >= 20) throw new BadRequestError("มีผู้รออนุมัติมากเกินไป ติดต่อผู้ดูแล");
+  if ($app.countRecords("users", $dbx.exp("lower(username) = lower({:u})", { u: username })) > 0) throw new BadRequestError("ชื่อผู้ใช้นี้มีคนใช้แล้ว");
+  if (email && $app.countRecords("users", $dbx.exp("lower(email) = lower({:m})", { m: email })) > 0) throw new BadRequestError("อีเมลนี้มีในระบบแล้ว");
+  const u = new Record($app.findCollectionByNameOrId("users"));
+  u.set("name", name.slice(0, 100));
+  u.set("username", username);
+  if (email) u.set("email", email);
+  u.setPassword(password);
+  u.set("role", "cashier");
+  u.set("active", false);
+  u.set("pending", true);
+  $app.save(u);
+  return e.json(200, { ok: true });
+});
+
 // ---------- sell ----------
 routerAdd(
   "POST",
@@ -536,6 +562,9 @@ onRecordAuthRequest((e) => {
     $app.save(log);
   } catch (err) {
     console.log("login log failed", err);
+  }
+  if (e.record.getBool("pending")) {
+    throw new ForbiddenError("บัญชีนี้รอผู้ดูแลระบบอนุมัติ เมื่ออนุมัติแล้วจึงเข้าใช้งานได้");
   }
   if (e.record.getBool("active") === false && e.record.getString("role") !== "") {
     throw new ForbiddenError("ผู้ใช้นี้ถูกปิดการใช้งาน");

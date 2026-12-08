@@ -130,7 +130,9 @@ export async function finishGoogleLogin() {
     auth.save(d);
     return true;
   } catch (err) {
-    if (err.status === 400 || err.status === 403) throw new Error("เข้าสู่ระบบด้วย Google ไม่สำเร็จ ถ้าเป็นพนักงานใหม่ ให้ผู้ดูแลเพิ่มอีเมล Google นี้ที่เมนู ข้อมูล > พนักงาน ก่อน");
+    // 403 from the server says why (waiting for approval, or switched off)
+    if (err.status === 403 && err.message) throw new Error(err.message);
+    if (err.status === 400) throw new Error("เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง");
     throw err;
   }
 }

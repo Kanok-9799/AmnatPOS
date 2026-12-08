@@ -4,8 +4,9 @@
 // and the users collection gets the Google provider on every start. Or set it by hand in /_/ dashboard:
 // Collections > users > Options > OAuth2.
 //
-// Only staff an admin already added can sign in: the Google account's email must match a user's
-// email (PocketBase links them), because users.createRule lets only admins create users.
+// Staff an admin already added sign in straight away (the Google email matches the user's email).
+// A Google account the shop does not know yet gets a new account waiting for an admin to approve it
+// (pending, inactive, cashier): it cannot use anything until approved at Data > Officer.
 onBootstrap((e) => {
   e.next();
   const id = $os.getenv("GOOGLE_CLIENT_ID");
@@ -26,3 +27,11 @@ onBootstrap((e) => {
     console.log("Google sign-in setup failed", err);
   }
 });
+
+onRecordAuthWithOAuth2Request((e) => {
+  if (!e.record) {
+    // first Google sign-in of someone new: create the account as a request for approval only
+    e.createData = Object.assign({}, e.createData, { role: "cashier", active: false, pending: true });
+  }
+  return e.next();
+}, "users");

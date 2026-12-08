@@ -331,6 +331,7 @@ async function renderLogin() {
     <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" autocomplete="username" required autofocus></label>
     <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
     <p><button class="p big">เข้าสู่ระบบ</button></p>
+    <p class="mut">พนักงานใหม่? <a href="#" id="regLink">ลงทะเบียนขอใช้งาน</a> (ผู้ดูแลต้องอนุมัติก่อนจึงเข้าได้)</p>
     <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div></form>`;
   googleProvider().then((g) => {
     if (!g) return;
@@ -345,8 +346,26 @@ async function renderLogin() {
       if (location.hash === "#/login" || !location.hash) location.hash = "#/sell";
       start();
     } catch (err) {
-      toast(err.status === 400 ? "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" : err.message, "err");
+      toast(err.status === 400 ? "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" : err.message, "err"); // 403: waiting for approval / switched off
     }
+  });
+  $("#regLink").addEventListener("click", async (e) => {
+    e.preventDefault();
+    const { dialog } = await import("./ui.js");
+    const ok = await dialog({
+      title: "ลงทะเบียนพนักงานใหม่",
+      body: `<label>ชื่อ-นามสกุล<input name="name" required autofocus></label>
+        <label>ชื่อผู้ใช้ (ตัวอังกฤษ/ตัวเลข ใช้เข้าระบบ)<input name="username" required pattern="[A-Za-z0-9._\\-]{3,40}"></label>
+        <label>อีเมล (ไม่บังคับ)<input name="email" type="email"></label>
+        <label>รหัสผ่าน (อย่างน้อย 8 ตัว)<input name="password" type="password" minlength="8" required></label>
+        <p class="mut">ส่งแล้วต้องรอผู้ดูแลระบบอนุมัติและกำหนดสิทธิ์ก่อน จึงจะเข้าใช้งานได้</p>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ส่งคำขอ", value: true, cls: "p", submit: true }],
+      async onSubmit(dlg) {
+        const d = Object.fromEntries([...dlg.querySelectorAll("input")].map((i) => [i.name, i.value.trim()]));
+        await api("/pos/register", { method: "POST", body: d });
+      },
+    });
+    if (ok) toast("ส่งคำขอแล้ว รอผู้ดูแลระบบอนุมัติ", "ok");
   });
   $("[name=identity]").focus();
 }
@@ -382,6 +401,12 @@ async function start() {
   if (auth.token) {
     await refreshAuth();
     if (auth.token) buildMenu();
+    if (auth.token && auth.isAdmin) {
+      // remind the admin of staff waiting for approval
+      import("./api.js").then(({ col }) => col("users").list({ filter: "pending = true", perPage: 1 })).then((r) => {
+        if (r.totalItems) toast(`มีพนักงานใหม่รออนุมัติ ${r.totalItems} คน ที่ Data > Officer (พนักงาน)`);
+      }).catch(() => {});
+    }
   }
   route();
 }

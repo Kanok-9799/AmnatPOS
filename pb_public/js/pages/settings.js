@@ -1,6 +1,6 @@
 // Company / VAT / bill numbering, staff (Officer), change password
 import { api, auth, col, login } from "../api.js";
-import { $, esc, thDate, table, dialog, toast, field, checkbox, select, formData, VAT_TYPES } from "../ui.js";
+import { $, esc, thDate, table, dialog, toast, field, checkbox, select, formData, confirmBox, VAT_TYPES } from "../ui.js";
 import { getSettings } from "../print.js";
 
 const DOC_TYPES = [
@@ -64,10 +64,10 @@ export async function renderUsers(app) {
   if (!auth.isManager) return (app.innerHTML = "<p>เฉพาะผู้จัดการ</p>");
   const branches = await col("branches").all({ sort: "code" });
   const load = async () => {
-    const users = await col("users").all({ sort: "name", expand: "branch" });
+    const users = await col("users").all({ sort: "-pending,name", expand: "branch" });
     app.innerHTML = `<h2>พนักงาน</h2><p class="mut">พนักงานขาย: ขาย ดูสินค้า เปิด/ปิดกะ · ผู้จัดการ: เพิ่ม ซื้อ ปรับสต็อก ยกเลิก/แก้ไขบิล ดูรายงาน · ผู้ดูแล: ทุกอย่างรวมถึงตั้งค่าและผู้ใช้</p>
       <div class="toolbar">${auth.isAdmin ? '<button id="add" class="p">+ เพิ่มพนักงาน</button>' : ""}</div>
-      ${table(["รหัส", "ชื่อ", "ชื่อผู้ใช้ (เข้าระบบ)", "อีเมล", "สิทธิ์", "สาขา", "ใช้งาน", "สร้างเมื่อ"], users.map((u) => `<tr class="click ${u.active ? "" : "void"}" data-id="${u.id}"><td>${esc(u.code)}</td><td>${esc(u.name)}</td><td>${esc(u.username || "")}${u.must_change_pw ? ' <span class="tag">ยังไม่ได้ตั้งรหัสเอง</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((ROLES.find((r) => r[0] === u.role) || ["", u.role])[1])}</td><td>${esc(u.expand?.branch?.name || "")}</td><td>${u.active ? "✓" : ""}</td><td>${thDate(u.created, false)}</td></tr>`))}`;
+      ${table(["รหัส", "ชื่อ", "ชื่อผู้ใช้ (เข้าระบบ)", "อีเมล", "สิทธิ์", "สาขา", "ใช้งาน", "สร้างเมื่อ"], users.map((u) => `<tr class="click ${u.active ? "" : "void"}" data-id="${u.id}"><td>${esc(u.code)}</td><td>${esc(u.name)}</td><td>${esc(u.username || "")}${u.pending ? ' <span class="tag void">รออนุมัติ</span>' : ""}${u.must_change_pw ? ' <span class="tag">ยังไม่ได้ตั้งรหัสเอง</span>' : ""}</td><td>${esc(u.email)}</td><td>${esc((ROLES.find((r) => r[0] === u.role) || ["", u.role])[1])}</td><td>${esc(u.expand?.branch?.name || "")}</td><td>${u.active ? "✓" : ""}</td><td>${thDate(u.created, false)}</td></tr>`))}`;
     $("#add")?.addEventListener("click", () => open(null));
     app.querySelector("tbody").addEventListener("click", (e) => {
       const tr = e.target.closest("tr[data-id]");
@@ -79,18 +79,21 @@ export async function renderUsers(app) {
     const isNew = !u;
     u = u || { role: "cashier", active: true, branch: auth.user.branch };
     const ok = await dialog({
-      title: isNew ? "เพิ่มพนักงาน" : u.name,
-      body: `<div class="g2">${field("รหัสพนักงาน", "code", u.code)}${field("ชื่อ", "name", u.name, "required")}</div>
+      title: isNew ? "เพิ่มพนักงาน" : u.pending ? `อนุมัติพนักงานใหม่: ${u.name}` : u.name,
+      body: `${u.pending ? '<p class="card" style="background:#fff7d6">พนักงานคนนี้ลงทะเบียนเอง (หรือเข้าด้วย Google ครั้งแรก) ตรวจว่าเป็นพนักงานจริง กำหนดสิทธิ์และสาขา แล้วกด "อนุมัติ" ถ้าไม่ใช่ ให้กด "ปฏิเสธ"</p>' : ""}<div class="g2">${field("รหัสพนักงาน", "code", u.code)}${field("ชื่อ", "name", u.name, "required")}</div>
         <div class="g2">${field("ชื่อผู้ใช้ (เข้าระบบ เช่น a0026)", "username", u.username, 'pattern="[A-Za-z0-9._\\-]*" maxlength="40"')}${field("อีเมล (เข้าระบบได้เหมือนกัน)", "email", u.email, 'type="email"')}</div>
         <div class="g2">${select("สิทธิ์", "role", ROLES, u.role)}${select("สาขา", "branch", branches.map((b) => [b.id, b.name]), u.branch)}</div>
         ${field(isNew ? "รหัสผ่าน (อย่างน้อย 8 ตัว)" : "ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)", "password", "", `type="password" minlength="8" ${isNew ? "required" : ""}`)}
         ${checkbox("แก้ไขบิลและลงวันที่/เวลาบิลเองได้", "can_edit_bills", u.can_edit_bills)}
         ${checkbox("ส่งออเดอร์ข้ามร้านได้ (ขายในนามร้านที่จด VAT เมื่อลูกค้าต้องการใบกำกับภาษี)", "can_cross_shop", u.can_cross_shop)}
         ${checkbox("ให้ตั้งรหัสผ่านใหม่เองตอนเข้าระบบครั้งถัดไป", "must_change_pw", u.must_change_pw)}
-        ${checkbox("ใช้งาน (ไม่ติ๊ก = ห้ามเข้าระบบ)", "active", u.active)}`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],
+        ${u.pending ? "" : checkbox("ใช้งาน (ไม่ติ๊ก = ห้ามเข้าระบบ)", "active", u.active)}`,
+      buttons: u.pending
+        ? [{ label: "ยกเลิก", value: null }, { label: "ปฏิเสธ (ลบคำขอ)", value: "reject", cls: "d" }, { label: "อนุมัติ", value: true, cls: "p", submit: true }]
+        : [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],
       async onSubmit(dlg) {
         const d = formData(dlg.querySelector(".dlg-body"));
+        if (u.pending) Object.assign(d, { pending: false, active: true });
         if (!d.username && !d.email) { toast("ใส่ชื่อผู้ใช้หรืออีเมลอย่างน้อยหนึ่งอย่าง", "err"); return false; }
         if (d.password) d.passwordConfirm = d.password;
         else delete d.password;
@@ -100,6 +103,10 @@ export async function renderUsers(app) {
         toast("บันทึกแล้ว");
       },
     });
+    if (ok === "reject" && (await confirmBox(`ลบคำขอของ ${u.name}? (ลบแล้วเรียกคืนไม่ได้)`, "ลบคำขอ"))) {
+      await col("users").remove(u.id);
+      toast("ลบคำขอแล้ว");
+    }
     if (ok) load();
   };
   await load();
