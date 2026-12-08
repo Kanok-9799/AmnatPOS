@@ -301,7 +301,7 @@ async function contactWindow(app, d) {
 
 // ---------- duplicate customers (AmnatPOS) ----------
 // Groups customers that look like the same one (same tax id + branch, same name, or same phone number).
-// In each group the most recently updated record is the main one (หลัก) by default; the others are merged into it.
+// In each group the most recently updated record still in use is the main one (หลัก) by default; the others are merged into it.
 const normName = (n) =>
   String(n || "")
     .replace(/\(?\s*สำนักงานใหญ่\s*\)?/g, "")
@@ -351,7 +351,7 @@ export async function findDuplicates() {
   };
   return [...groups.values()]
     .filter((g) => g.length > 1)
-    .map((g) => ({ members: g.sort((a, b) => stamp(b).localeCompare(stamp(a))), reasons: reasonsOf(g) }));
+    .map((g) => ({ members: g.sort((a, b) => b.active - a.active || stamp(b).localeCompare(stamp(a))), reasons: reasonsOf(g) })); // a cancelled record is never the default main one
 }
 
 async function duplicateWindow(onDone) {

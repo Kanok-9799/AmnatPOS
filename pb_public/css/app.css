@@ -311,3 +311,4 @@ td.sel { background: #eef5ff; }
 .dupg td.addr { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dupg tr.void td { color: #a33; }
 .dupg .row { justify-content: space-between; align-items: center; margin-top: 6px; }
+.dupg .row button { flex: none; padding: 6px 18px; }
