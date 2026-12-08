@@ -33,10 +33,10 @@ const MENU = [
     S("Embedded Barcode (ตั้งค่าบาร์โค้ดสำหรับเครื่องชั่งน้ำหนัก)", 3),
     { t: "Label Printing (พิมพ์ฉลาก)", sub: [] , soon: 2 },
     "-",
-    { t: "Promotion (กำหนดโปรโมชั่น)", off: true },
-    { t: "Collect Point (สะสมแต้ม)", off: true },
-    { t: "Money Card (บัตรเงินสด)", off: true },
-    { t: "Coupon (คูปอง)", off: true },
+    S("Promotion (กำหนดโปรโมชั่น)", 3), // greyed out in SabuySoft; AmnatPOS will make it work later
+    S("Collect Point (สะสมแต้ม)", 3), // greyed out in SabuySoft; AmnatPOS will make it work later
+    S("Money Card (บัตรเงินสด)", 3), // greyed out in SabuySoft; AmnatPOS will make it work later
+    S("Coupon (คูปอง)", 3), // greyed out in SabuySoft; AmnatPOS will make it work later
     S("Set Customer Price (กำหนดราคา และ ส่วนลด ที่จะขายให้กับลูกค้าแต่ละราย)", 2),
     "-",
     { t: "Supplier (เจ้าหนี้, ผู้จำหน่าย)", h: "#/suppliers", m: true },
