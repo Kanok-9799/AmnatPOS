@@ -9,6 +9,7 @@ html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--ink); font: 15px/1.45 "Leelawadee UI", Tahoma, "Noto Sans Thai", system-ui, sans-serif; }
 a { color: var(--ac); }
 /* header = SabuySoft window: title line + Windows-style menu bar */
+header#top[hidden] { display: none; }
 header#top { display: block; position: sticky; top: 0; z-index: 10; height: 50px; background: #fff; color: #000; border-bottom: 1px solid #c9c9c9; }
 header#top .titlebar { height: 24px; line-height: 24px; padding: 0 10px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand { color: #c0392b; font-weight: 700; text-decoration: none; }
