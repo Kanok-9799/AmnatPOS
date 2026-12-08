@@ -356,10 +356,8 @@ export async function findDuplicates() {
 
 async function duplicateWindow(onDone) {
   let groups = await findDuplicates();
-  const counts = new Map();
-  await Promise.all(
-    groups.flatMap((g) => g.members).map(async (c) => counts.set(c.id, (await col("sales").list({ filter: `customer = ${q(c.id)}`, perPage: 1 })).totalItems))
-  );
+  // bill counts in one request (one request per customer overloaded the browser: "Failed to fetch")
+  const counts = new Map(Object.entries(await api("/pos/customers/sale-counts", { method: "POST", body: { ids: groups.flatMap((g) => g.members.map((c) => c.id)) } })));
   const paint = (dlg) => {
     $(".dupbody", dlg).innerHTML = groups.length
       ? groups

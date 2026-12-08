@@ -59,3 +59,29 @@ routerAdd(
   },
   $apis.requireAuth("users")
 );
+
+// bill counts for the duplicate window, in one query (a request per customer overloaded the browser)
+routerAdd(
+  "POST",
+  "/api/pos/customers/sale-counts",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    if (!pos.isManager(e.auth)) throw new ForbiddenError("เฉพาะผู้จัดการ");
+    const ids = ((e.requestInfo().body || {}).ids || []).map(String).filter((x) => /^[a-z0-9]{1,30}$/.test(x)).slice(0, 20000);
+    const out = {};
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const params = {};
+      chunk.forEach((id, k) => (params["c" + k] = id));
+      const rows = arrayOf(new DynamicModel({ customer: "", n: 0 }));
+      $app
+        .db()
+        .newQuery(`SELECT customer, COUNT(*) AS n FROM sales WHERE customer IN (${chunk.map((_, k) => "{:c" + k + "}").join(",")}) GROUP BY customer`)
+        .bind(params)
+        .all(rows);
+      rows.forEach((r) => (out[r.customer] = r.n));
+    }
+    return e.json(200, out);
+  },
+  $apis.requireAuth("users")
+);
