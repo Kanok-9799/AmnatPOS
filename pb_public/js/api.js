@@ -1,5 +1,6 @@
 // Tiny PocketBase REST client (no SDK, no build step).
 const KEY = "amnatpos.auth";
+export const SESSION_MS = 4 * 3600 * 1000; // stay logged in until LOG OFF, at most 4 hours
 
 export const auth = {
   get token() {
@@ -9,13 +10,18 @@ export const auth = {
     return this.data?.record || null;
   },
   data: JSON.parse(localStorage.getItem(KEY) || "null"),
+  // log in time: kept across token refreshes, so the 4-hour limit counts from the real log in
   save(d) {
+    if (d && !d.loginAt) d.loginAt = (this.data?.record?.id === d.record?.id && this.data?.loginAt) || Date.now();
     this.data = d;
     if (d) localStorage.setItem(KEY, JSON.stringify(d));
     else localStorage.removeItem(KEY);
   },
   get isManager() {
     return ["admin", "manager"].includes(this.user?.role);
+  },
+  get msLeft() {
+    return this.data ? SESSION_MS - (Date.now() - (this.data.loginAt || 0)) : 0;
   },
   get isAdmin() {
     return this.user?.role === "admin";
@@ -79,6 +85,7 @@ export const col = (name) => ({
 export const q = (v) => '"' + String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 
 export async function login(identity, password) {
+  auth.save(null); // a fresh log in starts a new 4-hour session
   const d = await api("/collections/users/auth-with-password", { method: "POST", body: { identity, password } });
   auth.save(d);
   return d;

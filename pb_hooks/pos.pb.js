@@ -552,6 +552,13 @@ routerAdd(
 
 // ---------- login log ----------
 onRecordAuthRequest((e) => {
+  const SESSION_MS = 4 * 3600 * 1000; // a log in lasts at most 4 hours (handlers cannot see top-level consts)
+  // a token refresh (authMethod "") keeps the session but never past 4 hours from the real log in
+  if (!e.authMethod) {
+    const at = e.record.getDateTime("login_at");
+    if (at.isZero() || Date.now() - at.unix() * 1000 >= SESSION_MS) throw new UnauthorizedError("ครบ 4 ชั่วโมงแล้ว กรุณาเข้าสู่ระบบใหม่");
+    return e.next();
+  }
   try {
     const log = new Record($app.findCollectionByNameOrId("login_logs"));
     log.set("user", e.record.id);
@@ -569,5 +576,7 @@ onRecordAuthRequest((e) => {
   if (e.record.getBool("active") === false && e.record.getString("role") !== "") {
     throw new ForbiddenError("ผู้ใช้นี้ถูกปิดการใช้งาน");
   }
+  e.record.set("login_at", new Date().toISOString());
+  $app.unsafeWithoutHooks().save(e.record);
   return e.next();
 }, "users");

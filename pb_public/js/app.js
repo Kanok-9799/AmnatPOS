@@ -374,6 +374,21 @@ function logout() {
   auth.save(null);
   location.hash = "#/login";
 }
+// stay logged in (even after closing the browser) until LOG OFF, but log out automatically 4 hours after log in
+let warned = false;
+function checkSession() {
+  if (!auth.token) return;
+  const left = auth.msLeft;
+  if (left <= 0) {
+    logout();
+    toast("ครบ 4 ชั่วโมงแล้ว ระบบออกจากระบบให้อัตโนมัติ กรุณาเข้าสู่ระบบใหม่ (รายการที่ค้างในหน้าขายยังอยู่)", "err");
+    warned = false;
+  } else if (left <= 5 * 60 * 1000 && !warned) {
+    warned = true;
+    toast("อีกไม่ถึง 5 นาทีจะครบ 4 ชั่วโมง ระบบจะออกจากระบบอัตโนมัติ บันทึกบิลที่ทำอยู่ให้เรียบร้อย", "err");
+  }
+}
+setInterval(checkSession, 30 * 1000);
 $("#logout").addEventListener("click", logout);
 
 document.addEventListener("keydown", (e) => {
@@ -398,6 +413,7 @@ async function start() {
     $(".brand").textContent = `ปี ${archiveYear} · ดูอย่างเดียว`;
     $("#top").style.background = "#7a1f1f";
   }
+  checkSession();
   if (auth.token) {
     await refreshAuth();
     if (auth.token) buildMenu();
