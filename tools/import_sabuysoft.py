@@ -24,6 +24,7 @@ second run with --force updates the same records instead of creating duplicates.
 """
 import argparse
 import datetime as dt
+import getpass
 import secrets
 import sys
 from collections import defaultdict
@@ -95,7 +96,7 @@ class PB:
         print()
 
 
-def import_officers(pb, cur, branch_id):
+def import_officers(pb, cur, branch_id, admins=(), ask_password=()):
     """Officer -> users. Log in name = Officer.UN. New users get a random password nobody knows and
     must_change_pw, so an admin sets a temporary one (Data > Officer) and the person then picks their own.
     Re-running updates name/code only: role, branch, rights and password set in AmnatPOS are kept."""
@@ -122,14 +123,23 @@ def import_officers(pb, cur, branch_id):
             continue
         body = {"name": s(o["Name"]) or un, "code": s(o["OfficerCode"])[:20], "legacy_no": o["OfficerNumber"]}
         if uid in existing:
+            if un.lower() in admins:
+                body["role"] = "admin"
+            if un.lower() in ask_password and not pb.dry:
+                pw = getpass.getpass(f"  ตั้งรหัสผ่านสำหรับ {un} (อย่างน้อย 8 ตัว): ")
+                body.update({"password": pw, "passwordConfirm": pw, "must_change_pw": False})
             reqs.append({"method": "PATCH", "url": f"/api/collections/users/records/{uid}", "body": body})
         else:
             allowed, total = rights.get(o["OfficerNumber"], (0, 0))
             pw = secrets.token_urlsafe(18)
+            own = un.lower() in ask_password
+            if own and not pb.dry:
+                # typed by the person running the import, never stored in a file or on the command line
+                pw = getpass.getpass(f"  ตั้งรหัสผ่านสำหรับ {un} (อย่างน้อย 8 ตัว): ")
             reqs.append({"method": "POST", "url": "/api/collections/users/records", "body": {
-                **body, "id": uid, "username": un, "password": pw, "passwordConfirm": pw, "must_change_pw": True,
+                **body, "id": uid, "username": un, "password": pw, "passwordConfirm": pw, "must_change_pw": not own,
                 # every right in SabuySoft -> manager (an admin can raise or lower it later)
-                "role": "manager" if total and allowed == total else "cashier",
+                "role": "admin" if un.lower() in admins else "manager" if total and allowed == total else "cashier",
                 "branch": branch_id, "active": o["Status"] is None,
             }})
     if reqs and not pb.dry:
@@ -162,13 +172,15 @@ def main():
     ap.add_argument("--skip-stock", action="store_true", help="ไม่ย้ายสต็อกคงเหลือ (ใช้ตอนทำไฟล์ปีเก่า)")
     ap.add_argument("--force", action="store_true", help="นำเข้าซ้ำทับข้อมูลเดิม")
     ap.add_argument("--only-staff", action="store_true", help="นำเข้าเฉพาะพนักงาน (Officer) ใช้กับระบบที่ย้ายข้อมูลไปแล้ว")
+    ap.add_argument("--admin", action="append", default=[], help="ชื่อผู้ใช้ใน SabuySoft ที่จะเป็นผู้ดูแลระบบ เช่น --admin judas2nd (ใส่ซ้ำได้)")
+    ap.add_argument("--ask-password", action="append", default=[], help="ชื่อผู้ใช้ที่จะพิมพ์รหัสผ่านให้ตอนนำเข้า (ไม่ต้องตั้งใหม่ตอนเข้าครั้งแรก)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
     pb = PB(a.pb_url, a.pb_email, a.pb_password, a.dry_run)
     if a.only_staff:
         con = pymssql.connect(server=a.mssql_host, port=a.mssql_port, user=a.mssql_user, password=a.mssql_password, database=a.mssql_db, charset="UTF-8")
-        import_officers(pb, con.cursor(), pb.first_id("branches"))
+        import_officers(pb, con.cursor(), pb.first_id("branches"), {x.lower() for x in a.admin}, {x.lower() for x in a.ask_password})
         return
     if pb.count("products") and not a.force:
         sys.exit("ฐานข้อมูลปลายทางมีสินค้าอยู่แล้ว ถ้าต้องการนำเข้าซ้ำให้ใส่ --force")
@@ -184,7 +196,7 @@ def main():
         pb.upsert("branches", [{"id": branch_id, "legacy_no": b["BranchNumber"], "code": f"{b['BranchNumber']:02d}", "name": s(b["BranchName"]) or s(b["Name"]) or "สำนักงานใหญ่", "rd_branch": s(b["RDBranchName"]), "address": s(b["Address"]), "tel": s(b["Tel"]), "tax_id": s(b["TaxCode"]), "active": True, "vat_registered": True}])
 
     # ---------- staff ----------
-    import_officers(pb, cur, branch_id)
+    import_officers(pb, cur, branch_id, {x.lower() for x in a.admin}, {x.lower() for x in a.ask_password})
 
     # ---------- master data ----------
     print("ข้อมูลหลัก")
