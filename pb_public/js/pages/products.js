@@ -35,11 +35,11 @@ export async function render(app) {
       ${select("Status", "f_status", [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]], "1", 'id="f_status"')}
       ${select("Product Group (กลุ่มสินค้า)", "f_group", opt(groups, "- ไม่ระบุกลุ่มสินค้า -"), "", 'id="f_group"').replace("<label>", '<label class="w2">')}
       ${select("Brand (ยี่ห้อสินค้า)", "f_brand", opt(brands, "- ไม่ระบุยี่ห้อสินค้า -"), "", 'id="f_brand"').replace("<label>", '<label class="w2">')}
-      ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "100 รายการ"], ["500", "500 รายการ"], ["1000", "1,000 รายการ"]], "100", 'id="f_limit"').replace("<label>", '<label class="w2">')}
+      ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "หน้าละ 100 รายการ"], ["500", "หน้าละ 500 รายการ"], ["1000", "หน้าละ 1,000 รายการ"]], "100", 'id="f_limit"').replace("<label>", '<label class="w2">')}
       ${mgr ? `<label class="chk lastbuy"><input type="checkbox" id="f_lastbuy"> แสดงราคาซื้อล่าสุด</label>` : ""}
     </div>
     <div class="pmid">
-      <div class="cap"><span>Product Detail (รายการสินค้า)</span><span id="pcount">0 รายการ</span></div>
+      <div class="cap"><span>Product Detail (รายการสินค้า)</span><span class="pager-in" id="ppager" hidden><button type="button" id="pg_first" title="หน้าแรก">|◀</button><button type="button" id="pg_prev" title="หน้าก่อน">◀</button> หน้า <input id="pg_no" class="n" value="1"> / <b id="pg_total">1</b> <button type="button" id="pg_next" title="หน้าถัดไป">▶</button><button type="button" id="pg_last" title="หน้าสุดท้าย">▶|</button></span><span id="pcount">0 รายการ</span></div>
       <div class="cap"><span>Join Barcode (บาร์โค้ดร่วม)</span><span id="jcount">0</span></div>
       <div class="grid" id="pgrid"></div>
       <div class="grid jgrid"><table><thead><tr><th>Barcode ร่วม</th></tr></thead><tbody id="jrows"></tbody></table></div>
@@ -103,7 +103,33 @@ export async function render(app) {
         ${showCost() ? `<td class="n">${fm(p.last_buy_cost, 4)}</td>` : ""}</tr>`
       )
       .join("")}</tbody></table>`;
-    $("#pcount").textContent = `${items.length.toLocaleString("th-TH")} รายการ`;
+    $("#pcount").textContent = `${total.toLocaleString("th-TH")} รายการ`;
+    $("#ppager").hidden = pages <= 1;
+    $("#pg_no").value = page;
+    $("#pg_total").textContent = pages.toLocaleString("th-TH");
+  }
+  // paging: the limit is the page size, so only one page of products is loaded and drawn at a time
+  let page = 1;
+  let pages = 1;
+  let total = 0;
+  let lastQuery = null;
+  async function loadPage(n) {
+    const limit = Number($("#f_limit").value);
+    if (!limit) {
+      items = await col("products").all(lastQuery);
+      total = items.length;
+      page = pages = 1;
+    } else {
+      page = Math.max(1, Math.min(n, pages || 1));
+      const r = await col("products").list({ ...lastQuery, page, perPage: limit });
+      items = r.items;
+      total = r.totalItems;
+      pages = Math.max(1, r.totalPages);
+    }
+    sel = items.length ? 0 : -1;
+    paintGrid();
+    $("#pgrid").scrollTop = 0;
+    await loadDetail();
   }
   async function search() {
     const parts = [];
@@ -120,14 +146,17 @@ export async function render(app) {
     if ($("#f_status").value) parts.push(`active = ${$("#f_status").value === "1"}`);
     if ($("#f_group").value) parts.push(`group = ${q($("#f_group").value)}`);
     if ($("#f_brand").value) parts.push(`brand = ${q($("#f_brand").value)}`);
-    const limit = Number($("#f_limit").value);
     // group/brand names come from the lists already loaded (no expand: smaller, faster responses)
-    const query = { filter: parts.join(" && "), sort: "name" };
-    items = limit ? (await col("products").list({ ...query, perPage: limit, skipTotal: 1 })).items : await col("products").all(query);
-    sel = items.length ? 0 : -1;
-    paintGrid();
-    await loadDetail();
+    lastQuery = { filter: parts.join(" && "), sort: "name" };
+    pages = 1;
+    await loadPage(1);
   }
+  const go = (n) => lastQuery && loadPage(n).catch((e) => toast(e.message, "err"));
+  $("#pg_first").addEventListener("click", () => go(1));
+  $("#pg_prev").addEventListener("click", () => go(page - 1));
+  $("#pg_next").addEventListener("click", () => go(page + 1));
+  $("#pg_last").addEventListener("click", () => go(pages));
+  $("#pg_no").addEventListener("change", (e) => go(Number(e.target.value) || 1));
   async function loadDetail() {
     const p = cur();
     [unitsOf, joins] = p
