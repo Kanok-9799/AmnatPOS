@@ -364,3 +364,8 @@ td.sel { background: #eef5ff; }
 .sell .btns { gap: 4px; }
 .sell .btns button { font-size: 15px; padding: 4px; }
 @media (max-width: 760px) { .sell .head { grid-template-columns: repeat(4, minmax(0,1fr)); } .sell .c-shop, .sell .c-cm { grid-column: span 2; } .sell .bottom { grid-template-columns: 1fr; } }
+/* Point sits on the ลูกค้า label line (owner's request): the customer name gets the freed column */
+.sell .head .c-name { grid-column: span 3; }
+.sell .head .lbrow { display: flex; align-items: flex-end; gap: 6px; }
+.sell .head .lbrow label { flex: 1; }
+.sell .head .lbrow #point { width: 110px; flex: 0 0 110px; height: 18px; padding: 0 4px; font-size: 12px; text-align: right; background: #fff; }

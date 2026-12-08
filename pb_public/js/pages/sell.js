@@ -126,8 +126,7 @@ export async function render(app) {
       <div class="head pane" data-pane="1">
         <button type="button" id="custCodeBtn" class="custcode">[F4] Barcode<br>ลูกค้า</button>
         <button type="button" id="custBtn" class="custbtn">Customer</button>
-        <div class="c-name"><label>ลูกค้า</label><input id="cust" class="blue"></div>
-        <div class="c-point"><input id="point" value="0.00 Point" disabled></div>
+        <div class="c-name"><div class="lbrow"><label>ลูกค้า</label><input id="point" value="0.00 Point" disabled></div><input id="cust" class="blue"></div>
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
           <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
         <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
