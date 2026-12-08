@@ -6,6 +6,8 @@ import { $, $$, esc, toast } from "./ui.js";
 const MENU = [
   { t: "ขาย", items: [
     { h: "#/sell", t: "ขายสินค้า (POS)", k: "F2" },
+    { h: "#/sell?mode=delivery", t: "ใบส่งของ" },
+    { h: "#/sell?mode=quote", t: "ใบเสนอราคา" },
     { h: "#/sales", t: "รายการขาย" },
     { h: "#/sale-items", t: "รายการขาย แยกตามสินค้า" },
     "-",

@@ -95,7 +95,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .sell .modes button { border-radius: 999px; padding: 2px 12px; font-size: 13px; }
 .sell .modes button.on { background: var(--hd); color: #fff; border-color: var(--hd); font-weight: 700; }
 .sell .modes button:disabled { opacity: .4; cursor: default; }
-.sell .hotbtn { background: #10e0f0; color: #0645ad; border: 1px solid #0aa; line-height: 1.1; padding: 3px 10px; }
+.sell .hotbtn { margin-left: auto; background: #10e0f0; color: #0645ad; border: 1px solid #0aa; line-height: 1.1; padding: 3px 10px; }
 .sell .head { background: var(--pink); border: 1px solid #e4b3c3; padding: 6px 8px; display: grid; gap: 4px 8px; align-items: end;
   grid-template-columns: 112px 88px 150px 130px 130px 200px 190px 1fr 1fr 100px 100px; }
 .sell .pane[hidden] { display: none; }

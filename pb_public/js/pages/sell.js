@@ -21,6 +21,7 @@ export async function render(app) {
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
   const editId = qs.get("edit");
   const quoteId = qs.get("quote");
+  const urlMode = ["delivery", "quote"].includes(qs.get("mode")) ? qs.get("mode") : "sale";
 
   const blank = () => ({
     mode: "sale", // sale | delivery | quote
@@ -85,12 +86,13 @@ export async function render(app) {
   } else if (quoteId) {
     fromQuote = await col("sales").get(quoteId, { expand: "customer" });
     s = await loadDoc(fromQuote);
-    s.mode = "sale";
+    s.mode = urlMode === "quote" ? "sale" : urlMode;
   } else {
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
       if (d && d.lines?.length) s = Object.assign(blank(), d);
     } catch {}
+    s.mode = urlMode;
   }
 
   const saveDraft = () => {
@@ -113,25 +115,18 @@ export async function render(app) {
         <button type="button" data-tab="2">Detail 2</button>
         <button type="button" data-tab="3">Detail 3 (ส่งของ)</button>
       </div>
-      <div class="modes" role="group" aria-label="ประเภทเอกสาร">
-        <button type="button" data-mode="sale">บิลขาย</button>
-        <button type="button" data-mode="delivery">ใบส่งของ</button>
-        <button type="button" data-mode="quote">ใบเสนอราคา</button>
-        ${fromQuote ? `<span class="mut">เปิดบิลจากใบเสนอราคา <b>${esc(fromQuote.doc_no)}</b></span>` : ""}
-        ${editing ? `<span class="mut">กำลังแก้ไข <b>${esc(editing.doc_no)}</b></span>` : ""}
-      </div>
       <button type="button" id="hotBtn" class="hotbtn">[F7] Show<br>Hot Product</button>
     </div>
     <div class="panes">
       <div class="head pane" data-pane="1">
         <button type="button" id="custCodeBtn" class="custcode">[F4] Barcode<br>ลูกค้า</button>
         <button type="button" id="custBtn" class="custbtn">Customer</button>
-        <div class="c-name"><label>ลูกค้า <a href="#" id="custClr" class="mut" title="กลับเป็นลูกค้าเงินสด">(เงินสด)</a></label><input id="cust" class="blue"></div>
+        <div class="c-name"><label>ลูกค้า</label><input id="cust" class="blue"></div>
         <div class="c-point"><input id="point" value="0.00 Point" disabled></div>
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
-          <div class="row"><select id="doctype" title="ประเภทบิล"><option value="abb">ABB</option><option value="iv">IV</option></select><input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" placeholder="อัตโนมัติ" ${editing ? "" : "disabled"}></div></div>
+          <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
         <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
-        <div class="c-shop">${blist.length > 1 ? `<label>ร้าน / สาขา</label><select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}</div>
+        <div class="c-shop">${blist.length > 1 ? `<label>&nbsp;</label><select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}</div>
         <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
         <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
         <div class="c-cr"><label>Credit (วัน)</label><input id="credit" type="number" min="0" class="n" value="${s.credit_days}"></div>
@@ -390,7 +385,6 @@ export async function render(app) {
     $("#lvl").value = s.price_level;
     $("#credit").value = s.credit_days;
     $("#dpct").value = s.discount_pct;
-    $("#doctype").value = s.doc_type;
     paintDetails();
     loadShipAddrs();
     status(c ? `ลูกค้า -> ${c.name}` : "ลูกค้าเงินสด");
@@ -401,8 +395,6 @@ export async function render(app) {
   function paintDetails() {
     for (const k of DETAIL) $("#" + k).value = s[k] || "";
     $("#d2name").value = s.customer_name;
-    $("#cust").readOnly = !!s.customer;
-    $("#d2name").readOnly = !!s.customer;
   }
   let shipAddrs = [];
   async function loadShipAddrs() {
@@ -501,7 +493,7 @@ export async function render(app) {
       vat_type: s.vat_type,
       price_level: s.price_level,
       credit_days: s.credit_days,
-      doc_type: s.doc_type,
+      doc_type: s.bill_tax_id ? "iv" : "abb", // full tax invoice when the bill carries a tax id
       po_no: s.po_no,
       comment: s.comment,
       discount_pct: s.discount_pct,
@@ -598,7 +590,6 @@ export async function render(app) {
     paintMode();
     $("#lvl").value = s.price_level;
     $("#credit").value = s.credit_days;
-    $("#doctype").value = s.doc_type;
     $("#po").value = s.po_no;
     $("#comment").value = s.comment;
     $("#dpct").value = s.discount_pct;
@@ -608,6 +599,7 @@ export async function render(app) {
     paintDetails();
     loadShipAddrs();
     status("");
+    paintMode();
     if (!editing) sellBranch = shopChoices.some((b) => b.id === s.branch) ? s.branch : ownId;
     if ($("#shop")) $("#shop").value = sellBranch;
     applyShop();
@@ -702,11 +694,10 @@ export async function render(app) {
   }
   $("#custBtn").addEventListener("click", chooseCustomer);
   $("#custCodeBtn").addEventListener("click", customerByCode);
-  $("#custClr").addEventListener("click", (e) => { e.preventDefault(); setCustomer(null); });
   // a walk-in customer's name can be typed (for a tax invoice); a chosen customer keeps the record's name
   for (const id of ["cust", "d2name"]) {
     $("#" + id).addEventListener("change", (e) => {
-      if (s.customer) return;
+      if (s.customer && e.target.value.trim() !== s.customer.name) setCustomer(null);
       s.customer_name = e.target.value.trim() || "เงินสด";
       $("#cust").value = $("#d2name").value = s.customer_name;
       saveDraft();
@@ -744,7 +735,7 @@ export async function render(app) {
     const open = rec.status === "active" || rec.status === "quote";
     const btns = [{ label: "ยกเลิก", value: null }, { label: "คัดลอกรายการมาหน้านี้", value: "copy", cls: editing || fromQuote ? "p" : "" }];
     if (!editing && !fromQuote && open && (rec.status === "quote" || canEditBills)) btns.push({ label: rec.status === "quote" ? "แก้ไขใบเสนอราคา" : "แก้ไขบิลนี้", value: "edit" });
-    if (!editing && !fromQuote && rec.status === "quote") btns.push({ label: "เปิดเป็นบิลขาย / ใบส่งของ", value: "bill", cls: "p" });
+    if (!editing && !fromQuote && rec.status === "quote") btns.push({ label: "เปิดเป็นใบส่งของ", value: "do" }, { label: "เปิดเป็นบิลขาย", value: "bill", cls: "p" });
     const how = await dialog({
       title: `${rec.doc_no} · ${rec.customer_name}`,
       body: `<p>ยอด ${fm(rec.total)} บาท · สถานะ ${esc({ active: "ใช้งาน", quote: "ใบเสนอราคา", quote_used: "ใบเสนอราคาที่ใช้แล้ว", void: "ยกเลิกแล้ว" }[rec.status] || rec.status)}</p>
@@ -753,6 +744,7 @@ export async function render(app) {
     });
     if (how === "edit") location.hash = `#/sell?edit=${rec.id}`;
     if (how === "bill") location.hash = `#/sell?quote=${rec.id}`;
+    if (how === "do") location.hash = `#/sell?quote=${rec.id}&mode=delivery`;
     if (how !== "copy") return;
     const d = await loadDoc(rec);
     for (const l of d.lines) {
@@ -804,24 +796,11 @@ export async function render(app) {
   $("#vatkind").addEventListener("change", (e) => { s.vat_type = e.target.value; paintVat(); paintTotals(); saveDraft(); });
   // document kind: sale bill, delivery note, quotation
   const MODE_TEXT = { sale: "บิลขาย", delivery: "ใบส่งของ", quote: "ใบเสนอราคา" };
+  // the kind of document comes from the menu (ขาย > ใบส่งของ / ใบเสนอราคา); the screen stays the same
   function paintMode() {
-    $$(".sell .modes button").forEach((b) => {
-      b.classList.toggle("on", b.dataset.mode === s.mode);
-      b.disabled = !!editing && b.dataset.mode !== s.mode; // an edited document keeps its kind
-    });
-    $("#doctype").style.visibility = s.mode === "sale" ? "" : "hidden";
-    $("#saveBtn").textContent = s.mode === "quote" ? "[F9] OK (Save) ใบเสนอราคา" : s.mode === "delivery" ? "[F9] OK (Save) ใบส่งของ" : "[F9] OK (Save)";
-    $(".sell .head").classList.toggle("quote", s.mode === "quote");
+    document.title = `AmnatPOS - ${MODE_TEXT[s.mode]}`;
+    if (s.mode !== "sale" || editing) status(editing ? `กำลังแก้ไข ${MODE_TEXT[s.mode]} ${editing.doc_no}` : `กำลังทำ ${MODE_TEXT[s.mode]}`);
   }
-  $$(".sell .modes button").forEach((b) =>
-    b.addEventListener("click", () => {
-      if (b.disabled) return;
-      s.mode = b.dataset.mode;
-      if (s.mode === "delivery" && !s.credit_days && s.customer?.credit_days) s.credit_days = s.customer.credit_days;
-      paintMode();
-      saveDraft();
-    })
-  );
   // which shop sells: its stock, VAT registration and bill type
   let vatForced = false;
   async function applyShop() {
@@ -832,8 +811,6 @@ export async function render(app) {
     $("#hasvat").disabled = noVat;
     paintVat();
     paintTotals();
-    $("#doctype").disabled = noVat;
-    $(".sell .head").classList.toggle("other-shop", sellBranch !== ownId);
     if ($("#shop")) $("#shop").title = sellBranch !== ownId ? "บิลนี้เป็นยอดขายและตัดสต็อกของร้าน " + (shop?.name || "") : "";
     await Promise.all(s.lines.filter((l) => l.kind === "product").map(async (l) => { l.product.branch_qty = await branchQty(l.product.id, sellBranch); }));
     paintRows();
@@ -847,7 +824,6 @@ export async function render(app) {
   });
   $("#lvl").addEventListener("change", (e) => { s.price_level = Number(e.target.value); repriceAll(); });
   $("#credit").addEventListener("change", (e) => { s.credit_days = Number(e.target.value) || 0; saveDraft(); });
-  $("#doctype").addEventListener("change", (e) => { s.doc_type = e.target.value; saveDraft(); });
   $("#po").addEventListener("change", (e) => { s.po_no = e.target.value; saveDraft(); });
   $("#comment").addEventListener("change", (e) => { s.comment = e.target.value; saveDraft(); });
   for (const [id, k] of [["dpct", "discount_pct"], ["dcash", "discount_cash"], ["cpct", "charge_pct"]]) {
