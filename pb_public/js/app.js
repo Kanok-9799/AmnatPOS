@@ -1,51 +1,161 @@
 import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finishGoogleLogin } from "./api.js";
 import { $, $$, esc, toast } from "./ui.js";
+import { myBranch } from "./branch.js";
 
-// Menu follows the old SabuySoft layout so staff find things where they used to.
-// m: true = managers/admins only
+// Menu bar copied item for item from SabuySoft (File, Data, Buy, Stock, Sell, Money, Report, Windows, Help)
+// so staff find everything where it used to be and nothing is forgotten when screens are reworked later.
+// h: page; soon: phase it is planned for (opens a placeholder page); off: greyed out like in SabuySoft;
+// sub: flyout submenu; act: action; m: managers/admins only; x: AmnatPOS-only item (not in SabuySoft)
+const S = (t, phase = 2, extra = {}) => ({ t, soon: phase, ...extra });
 const MENU = [
-  { t: "ขาย", items: [
-    { h: "#/sell", t: "ขายสินค้า (POS)", k: "F2" },
-    { h: "#/sell?mode=delivery", t: "ใบส่งของ" },
-    { h: "#/sell?mode=quote", t: "ใบเสนอราคา" },
-    { h: "#/sales", t: "รายการขาย" },
-    { h: "#/sale-items", t: "รายการขาย แยกตามสินค้า" },
+  { t: "File (ไฟล์)", items: [
+    S("Smart Menu (เมนูแบบใช้งานง่าย)", 3, { k: "F12" }),
     "-",
-    { h: "#/shift", t: "เปิด/ปิดกะ และลิ้นชักเงิน" },
-  ] },
-  { t: "ซื้อ", m: true, items: [
-    { h: "#/buy", t: "ซื้อสินค้า (รับเข้า)" },
-    { h: "#/purchases", t: "รายการซื้อ" },
-  ] },
-  { t: "คลังสินค้า", items: [
-    { h: "#/stock", t: "ดูคลังสินค้า / ปรับปรุง / ตรวจนับ" },
-    { h: "#/transfer", t: "โอนสินค้าระหว่างสาขา" },
-    { h: "#/loans", t: "ยืมสินค้าข้ามร้าน/สาขา" },
-    { h: "#/moves", t: "ความเคลื่อนไหวสินค้า (Stock Card)", m: true },
-  ] },
-  { t: "ข้อมูล", items: [
-    { h: "#/products", t: "สินค้า" },
-    { h: "#/masters", t: "กลุ่มสินค้า / ยี่ห้อ / หน่วย", m: true },
+    { t: "LOG OFF", act: "logout" },
     "-",
-    { h: "#/customers", t: "ลูกค้า (ลูกหนี้)" },
-    { h: "#/suppliers", t: "ผู้จำหน่าย (เจ้าหนี้)", m: true },
+    { t: "Backup Database (สำรอง ฐานข้อมูล)", h: "#/backup", m: true },
     "-",
-    { h: "#/users", t: "พนักงาน", m: true },
-    { h: "#/branches", t: "สาขา", m: true },
-    { h: "#/settings", t: "บริษัท / VAT / เลขที่บิลอัตโนมัติ", m: true },
-    { h: "#/password", t: "เปลี่ยนรหัสผ่าน" },
-    { h: "#/backup", t: "สำรองฐานข้อมูล (Backup)", m: true },
+    S("Export Data To Website (ส่งออกข้อมูลเพื่อนำไปเข้า เวปไซด์)", 0),
+    "-",
+    S("Update Program (Update Program ให้เป็น Version ใหม่ล่าสุด)", 0),
+    "-",
+    S("Program Config (กำหนดค่าการใช้งานของโปรแกรม จะมีผลเฉพาะเครื่องนี้เท่านั้น)", 2),
+    S("Manage Connections (จัดการการเชื่อมต่อ จะมีผลเฉพาะเครื่องนี้เท่านั้น)", 0),
+    "-",
+    { t: "Exit", act: "logout" },
   ] },
-  { t: "รายงาน", m: true, items: [
-    { h: "#/report-sales", t: "ยอดขายและกำไร รายวัน/เดือน" },
-    { h: "#/report-stock", t: "สินค้าคงเหลือ และมูลค่า" },
-    { h: "#/report-reorder", t: "จุดสั่งซื้อ / สินค้าใกล้หมด" },
-    { h: "#/report-removed", t: "การลบรายการในหน้าขาย" },
-    { h: "#/report-logins", t: "เวลาเข้าใช้งานโปรแกรม" },
+  { t: "Data (ข้อมูล)", items: [
+    { t: "Product (สินค้า)", h: "#/products" },
+    { t: "Product Extended (ส่วนเพิ่มเติมของสินค้า)", sub: [
+      { t: "กลุ่มสินค้า / ยี่ห้อ / หน่วย", h: "#/masters", m: true },
+    ] },
+    S("Service (บริการ)", 2),
+    S("Embedded Barcode (ตั้งค่าบาร์โค้ดสำหรับเครื่องชั่งน้ำหนัก)", 3),
+    { t: "Label Printing (พิมพ์ฉลาก)", sub: [] , soon: 2 },
+    "-",
+    { t: "Promotion (กำหนดโปรโมชั่น)", off: true },
+    { t: "Collect Point (สะสมแต้ม)", off: true },
+    { t: "Money Card (บัตรเงินสด)", off: true },
+    { t: "Coupon (คูปอง)", off: true },
+    S("Set Customer Price (กำหนดราคา และ ส่วนลด ที่จะขายให้กับลูกค้าแต่ละราย)", 2),
+    "-",
+    { t: "Supplier (เจ้าหนี้, ผู้จำหน่าย)", h: "#/suppliers", m: true },
+    { t: "Customer (ลูกหนี้, ลูกค้า)", h: "#/customers" },
+    { t: "Money System (ระบบเงิน)", sub: [], soon: 2 },
+    S("Domestic Delivery (การขนส่งในประเทศ)", 3),
+    "-",
+    { t: "Officer (พนักงาน)", h: "#/users", m: true },
+    "-",
+    { t: "Branch (สาขา)", h: "#/branches", m: true },
+    { t: "Company (บริษัท)", h: "#/settings", m: true },
+    { t: "Autorun Bill Number (กำหนดวิธี สร้างเลขที่บิลแบบอัตโนมัติ)", h: "#/settings?s=docno", m: true },
+    "-",
+    { t: "Change Password (เปลี่ยนรหัสผ่าน)", h: "#/password" },
+    "-",
+    { t: "Preferences (ตั้งค่าทั่วไป)", h: "#/settings?s=pref", m: true },
+  ] },
+  { t: "Buy (ซื้อ)", m: true, items: [
+    { t: "Buy (ซื้อสินค้า)", h: "#/buy" },
+    { t: "Buy View (รายการซื้อสินค้า)", h: "#/purchases" },
+    S("Buy Item View (รายการซื้อ แยกตามสินค้า)", 1),
+    "-",
+    S("Purchase Order (สั่งซื้อสินค้า)", 2),
+    S("Purchase Order View (รายการสั่งซื้อสินค้า)", 2),
+    "-",
+    S("Print Buy Billing Note (พิมพ์ใบรับวางบิล)", 2),
+    "-",
+    S("Credit Note Supplier (ลดหนี้,คืนสินค้า [ผู้จำหน่าย])", 2),
+    S("Credit Note Supplier No Refer (ลดหนี้,คืนสินค้า [ผู้จำหน่าย] ไม่อ้างอิงใบซื้อ)", 2),
+    S("Credit Note Supplier View (รายการลดหนี้,คืนสินค้า [ผู้จำหน่าย])", 2),
+  ] },
+  { t: "Stock (คลังสินค้า)", items: [
+    { t: "Stock View (คลังสินค้า)", h: "#/stock" },
+    "-",
+    S("Produce (ผลิตสินค้า)", 2),
+    S("Produce View (รายการผลิตสินค้า)", 2),
+    "-",
+    { t: "Inventory Count (ตรวจนับสินค้า ในคลังสินค้า)", h: "#/stock", m: true },
+    { t: "Stock Adjustment (ปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/stock", m: true },
+    { t: "Stock Adjustment View (ดูรายการปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/moves", m: true },
+    "-",
+    { t: "โอนสินค้าระหว่างสาขา", h: "#/transfer", x: true },
+    { t: "ยืมสินค้าข้ามร้าน/สาขา", h: "#/loans", x: true },
+  ] },
+  { t: "Sell (ขาย)", items: [
+    { t: "Sell (ขาย)", h: "#/sell", k: "F2" },
+    { t: "Sell View (รายการขาย)", h: "#/sales" },
+    { t: "Sell Item View (รายการขาย แยกตามสินค้า)", h: "#/sale-items" },
+    "-",
+    { t: "Quotation (เสนอราคา)", h: "#/sell?mode=quote" },
+    { t: "Quotation View (รายการใบเสนอราคา)", h: "#/sales?status=quote" },
+    "-",
+    S("Sell Billing Note (วางบิล)", 2),
+    S("Sell Billing Note View (รายการวางบิล)", 2),
+    "-",
+    S("Credit Note Customer (ลดหนี้,รับคืน [ลูกค้า])", 2),
+    S("Credit Note Customer View (รายการลดหนี้,รับคืน [ลูกค้า])", 2),
+    "-",
+    { t: "Open Working Time (เปิดกะ)", h: "#/shift" },
+    { t: "Close Working Time (ปิดกะ)", h: "#/shift" },
+    S("Working Time View (รายการ เปิด-ปิด กะ)", 1),
+    "-",
+    { t: "ใบส่งของ", h: "#/sell?mode=delivery", x: true },
+  ] },
+  { t: "Money (การเงิน)", items: [
+    { t: "Drawer (ลิ้นชักเก็บเงิน)", h: "#/shift" },
+    S("Credit Card Receive (รายการรับบัตรเครดิต)", 2),
+    S("Loan Receive (รายการรับเงินผ่อน)", 2),
+    S("Cheque Receive (รายการรับเช็ค)", 2),
+    S("Transfer Receive (รายการรับเงินโอน)", 2),
+    S("Customer Advance CN Usage (รายการลูกค้าใช้เงินที่ชำระไว้ล่วงหน้า)", 2),
+    "-",
+    S("Cash Pay (รายการจ่ายเงินสดให้ผู้จำหน่าย)", 2),
+    S("Cheque Pay (รายการจ่ายเช็คให้ผู้จำหน่าย)", 2),
+    S("Cheque Pay Transfer (รายการนำเงินเข้าบัญชีเพื่อให้มีพอจ่ายเช็ค)", 2),
+    S("Transfer Pay (รายการโอนเงินให้ผู้จำหน่าย)", 2),
+    "-",
+    S("Expensed (ค่าใช้จ่าย)", 2),
+  ] },
+  { t: "Report (รายงาน)", m: true, items: [
+    { t: "Report Buy Product (รายงานเกี่ยวกับการซื้อสินค้า)", sub: [], soon: 2 },
+    { t: "Report Sell Product (รายงานเกี่ยวกับการขายสินค้า)", sub: [
+      { t: "ยอดขายและกำไร รายวัน/เดือน", h: "#/report-sales" },
+    ] },
+    { t: "Report Sell Service (รายงานเกี่ยวกับการขายบริการ)", sub: [], soon: 2 },
+    S("Report Sell By Compare Sale (รายงานเปรียบเทียบยอดขาย ของพนักงานขาย)", 2),
+    { t: "Report Profit (รายงานกำไร เป็นช่วงเวลา)", h: "#/report-sales" },
+    { t: "Report Profit Daily, Monthly, Yearly (รายงานกำไร รายวัน, รายเดือน, รายปี)", h: "#/report-sales" },
+    S("Report Vat Buy (รายงานภาษีซื้อ)", 2),
+    S("Report Vat Sell (รายงานภาษีขาย)", 2),
+    { t: "Report Stock Card (รายงานความเคลื่อนไหวของสินค้าและวัตถุดิบ)", h: "#/moves" },
+    { t: "Report Stock Left (รายงานสินค้าคงเหลือ และ สินค้าที่หมด)", h: "#/report-stock" },
+    { t: "Report Reorder Point (รายงานจุดสั่งซื้อ / เตือนสินค้าที่ใกล้หมด)", h: "#/report-reorder" },
+    S("Report Product Last Buy Price (รายงานราคาซื้อสินค้าล่าสุด)", 2),
+    S("Report Product Last Sell Price (รายงานราคาขายสินค้าล่าสุด)", 2),
+    S("Report Unpaid Supplier (รายงานเจ้าหนี้ค้างชำระ)", 2),
+    S("Report Unpaid Customer (รายงานลูกหนี้ค้างชำระ)", 2),
+    { t: "Report Delete Item in Sell Page (รายงานการลบรายการในหน้าขาย)", h: "#/report-removed" },
+    { t: "Report LogIn LogOut Time (รายงานเวลาเปิดปิดโปรแกรม)", h: "#/report-logins" },
+    { t: "Report Specific (รายงานที่เฉพาะเจาะจง)", sub: [], soon: 2 },
+  ] },
+  { t: "Windows", items: [
+    S("Cascade", 0),
+    S("Tile Horizontal", 0),
+    S("Tile Vertical", 0),
+    "-",
+    { t: "1. หน้าปัจจุบัน", act: "current" },
+  ] },
+  { t: "Help (ช่วยเหลือ)", items: [
+    S("Online Help (คู่มือการใช้งานออนไลน์)", 3),
+    S("Online Video Help (วิดีโอแนะนำการใช้งานออนไลน์)", 3),
+    "-",
+    S("Update Detail", 3),
+    { t: "About AmnatPOS", act: "about" },
   ] },
 ];
 
 const ROUTES = {
+  "/soon": () => Promise.resolve({ render: renderSoon }),
   "/sell": () => import("./pages/sell.js"),
   "/sales": () => import("./pages/sales.js"),
   "/sale-items": () => import("./pages/sales.js").then((m) => ({ render: m.renderItems })),
@@ -73,15 +183,50 @@ const ROUTES = {
   "/report-logins": () => import("./pages/reports.js").then((m) => ({ render: m.renderLogins })),
 };
 
+// placeholder for a SabuySoft menu item that is not built yet
+function renderSoon(app) {
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const phase = Number(qs.get("p"));
+  app.innerHTML = `<div class="card"><h2>${esc(qs.get("t") || "")}</h2><p>${
+    phase ? `เมนูนี้ยังไม่ได้ทำ อยู่ในแผน <b>เฟส ${phase}</b>` : "เมนูนี้ไม่ต้องใช้ในระบบเว็บ (ระบบอัปเดตเองและใช้แท็บของเบราว์เซอร์แทนหน้าต่าง)"
+  }</p><p class="mut">วางไว้ตำแหน่งเดียวกับ SabuySoft เพื่อไม่ให้ลืมว่ามีเมนูนี้</p></div>`;
+}
+
+const menuHref = (i) => (i.h ? i.h : i.soon !== undefined ? `#/soon?t=${encodeURIComponent(i.t)}&p=${i.soon}` : "");
+function menuItems(items, mgr) {
+  return items
+    .filter((i) => i === "-" || !i.m || mgr)
+    .map((i) => {
+      if (i === "-") return "<hr>";
+      if (i.off) return `<span class="off">${esc(i.t)}</span>`;
+      if (i.sub) {
+        const inner = menuItems(i.sub, mgr);
+        return `<div class="sub"><a ${!inner && menuHref(i) ? `href="${menuHref(i)}"` : ""}>${esc(i.t)}<b class="arr">▸</b></a>${inner ? `<div class="dd2">${inner}</div>` : ""}</div>`;
+      }
+      if (i.act) return `<a href="#" data-act="${i.act}">${esc(i.t)}</a>`;
+      return `<a href="${menuHref(i)}" class="${i.x ? "x" : ""}">${esc(i.t)}${i.k ? `<kbd>${i.k}</kbd>` : ""}</a>`;
+    })
+    .join("");
+}
+// the menu item that opened the current page, for the title line and Windows > 1.
+function currentItem() {
+  const h = location.hash.split("&")[0];
+  const all = [];
+  const walk = (items) => items.forEach((i) => { if (i !== "-") { all.push(i); if (i.sub) walk(i.sub); } });
+  MENU.forEach((g) => walk(g.items));
+  return all.find((i) => i.h === h) || all.find((i) => i.h && i.h === h.split("?")[0]);
+}
+function paintWindowTitle() {
+  const name = location.hash.startsWith("#/soon") ? new URLSearchParams(location.hash.split("?")[1]).get("t") : currentItem()?.t || "";
+  $("#wtitle").textContent = name ? `- [${name}]` : "";
+  const cur = $('#menu [data-act="current"]');
+  if (cur) cur.textContent = `1. ${name || "หน้าปัจจุบัน"}`;
+  document.title = name ? `AmnatPOS - [${name}]` : "AmnatPOS";
+}
 function buildMenu() {
   const mgr = auth.isManager;
   $("#menu").innerHTML = MENU.filter((g) => !g.m || mgr)
-    .map(
-      (g) => `<div class="mi"><button type="button">${esc(g.t)}</button><div class="dd">${g.items
-        .filter((i) => i === "-" || !i.m || mgr)
-        .map((i) => (i === "-" ? "<hr>" : `<a href="${i.h}">${esc(i.t)}${i.k ? `<kbd>${i.k}</kbd>` : ""}</a>`))
-        .join("")}</div></div>`
-    )
+    .map((g) => `<div class="mi"><button type="button">${esc(g.t)}</button><div class="dd">${menuItems(g.items, mgr)}</div></div>`)
     .join("");
   $$(".mi > button").forEach((b) =>
     b.addEventListener("click", (e) => {
@@ -92,7 +237,28 @@ function buildMenu() {
       if (!was) mi.classList.add("open");
     })
   );
-  $("#who").textContent = `${auth.user?.name || auth.user?.email} (${{ admin: "ผู้ดูแล", manager: "ผู้จัดการ", cashier: "พนักงานขาย" }[auth.user?.role] || ""})`;
+  // like a Windows menu bar: once one menu is open, hovering another opens it
+  $$(".mi").forEach((mi) =>
+    mi.addEventListener("mouseenter", () => {
+      if (!$(".mi.open") || mi.classList.contains("open")) return;
+      $$(".mi.open").forEach((x) => x.classList.remove("open"));
+      mi.classList.add("open");
+    })
+  );
+  $$("#menu [data-act]").forEach((a) =>
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      const act = a.dataset.act;
+      if (act === "logout") logout();
+      if (act === "current") return;
+      if (act === "about") toast("AmnatPOS ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด");
+    })
+  );
+  $$("#menu .sub > a:not([href])").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
+  // title line like SabuySoft's window title: (Welcome name) branch - [page]
+  const role = { admin: "ผู้ดูแล", manager: "ผู้จัดการ", cashier: "พนักงานขาย" }[auth.user?.role] || "";
+  $("#who").textContent = `(Welcome ${auth.user?.name || auth.user?.email}${role ? " · " + role : ""})`;
+  myBranch().then((b) => { if (b) $("#who").textContent += ` ${b.name}`; }).catch(() => {});
 }
 document.addEventListener("click", () => $$(".mi.open").forEach((x) => x.classList.remove("open")));
 
@@ -108,6 +274,7 @@ async function route() {
   if (path === "/login" || !auth.token) return renderLogin();
   $("#top").hidden = false;
   const load = ROUTES[path];
+  paintWindowTitle();
   if (!load) {
     location.hash = "#/sell";
     return;
@@ -179,10 +346,11 @@ async function renderLogin() {
   $("[name=identity]").focus();
 }
 
-$("#logout").addEventListener("click", () => {
+function logout() {
   auth.save(null);
   location.hash = "#/login";
-});
+}
+$("#logout").addEventListener("click", logout);
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "F2") {

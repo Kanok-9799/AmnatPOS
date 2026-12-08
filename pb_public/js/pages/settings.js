@@ -23,11 +23,13 @@ export async function render(app) {
       <div class="row" style="margin-top:8px">${field("อัตรา VAT %", "vat_rate", s.vat_rate ?? 7, 'type="number" step="any" min="0"')}${select("VAT ตั้งต้นในหน้าขาย", "default_vat_type", VAT_TYPES, s.default_vat_type || "include")}${field("ข้อความท้ายใบเสร็จ", "receipt_footer", s.receipt_footer)}</div>
       <p>${checkbox("ขายได้แม้สต็อกไม่พอ (สต็อกติดลบได้)", "allow_negative_stock", s.allow_negative_stock)}</p>
       <button class="p" ${auth.isAdmin ? "" : "disabled"}>บันทึก</button></form>
-    <div class="card"><h3>เลขที่บิลอัตโนมัติ</h3><p class="mut">รูปแบบ: คำนำหน้า + ปี พ.ศ. 2 หลัก + เดือน + วัน + "-" + ลำดับ เช่น IV691207-001</p>
+    <div class="card" id="docno-sec"><h3>เลขที่บิลอัตโนมัติ</h3><p class="mut">รูปแบบ: คำนำหน้า + ปี พ.ศ. 2 หลัก + เดือน + วัน + "-" + ลำดับ เช่น IV691207-001</p>
       ${table(["เอกสาร", "คำนำหน้า", "ใส่ปี", "ใส่เดือน", "ใส่วัน", "หลัก", "เริ่มนับใหม่", "เลขถัดไป", ""], DOC_TYPES.map(([t, name, def]) => {
         const r = seqs.find((x) => x.doc_type === t) || { prefix: def, use_year: true, use_month: true, use_day: true, digits: 3, reset: "daily", next_number: 1 };
         return `<tr data-t="${t}" data-id="${r.id || ""}"><td>${esc(name)}</td><td><input name="prefix" value="${esc(r.prefix)}" style="width:80px"></td><td><input type="checkbox" name="use_year" ${r.use_year ? "checked" : ""}></td><td><input type="checkbox" name="use_month" ${r.use_month ? "checked" : ""}></td><td><input type="checkbox" name="use_day" ${r.use_day ? "checked" : ""}></td><td><input type="number" name="digits" min="1" max="10" value="${r.digits}" style="width:60px"></td><td><select name="reset">${[["daily", "ทุกวัน"], ["monthly", "ทุกเดือน"], ["yearly", "ทุกปี"], ["never", "ไม่เริ่มใหม่"]].map(([v, l]) => `<option value="${v}" ${v === r.reset ? "selected" : ""}>${l}</option>`).join("")}</select></td><td><input type="number" name="next_number" min="1" value="${r.next_number}" style="width:80px"></td><td><button class="seq-save" ${auth.isAdmin ? "" : "disabled"}>บันทึก</button></td></tr>`;
       }))}</div>`;
+  // Data > Autorun Bill Number opens this page at the numbering section
+  if (location.hash.includes("s=docno")) $("#docno-sec")?.scrollIntoView();
   $("#sf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const data = formData(e.target);

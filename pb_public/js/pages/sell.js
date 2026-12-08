@@ -113,7 +113,7 @@ export async function render(app) {
       <div class="tabs" role="tablist">
         <button type="button" data-tab="1" class="on">Detail 1</button>
         <button type="button" data-tab="2">Detail 2</button>
-        <button type="button" data-tab="3">Detail 3 (ส่งของ)</button>
+        <button type="button" data-tab="3">Detail 3 (ส่งออก)</button>
       </div>
       <button type="button" id="hotBtn" class="hotbtn">[F7] Show<br>Hot Product</button>
     </div>
@@ -126,7 +126,7 @@ export async function render(app) {
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
           <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
         <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
-        <div class="c-shop">${blist.length > 1 ? `<label>&nbsp;</label><select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}</div>
+        <div class="c-shop">${blist.length > 1 ? `<label>Company (บริษัท)</label><select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}</div>
         <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
         <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
         <div class="c-cr"><label>Credit (วัน)</label><input id="credit" type="number" min="0" class="n" value="${s.credit_days}"></div>
@@ -798,7 +798,6 @@ export async function render(app) {
   const MODE_TEXT = { sale: "บิลขาย", delivery: "ใบส่งของ", quote: "ใบเสนอราคา" };
   // the kind of document comes from the menu (ขาย > ใบส่งของ / ใบเสนอราคา); the screen stays the same
   function paintMode() {
-    document.title = `AmnatPOS - ${MODE_TEXT[s.mode]}`;
     if (s.mode !== "sale" || editing) status(editing ? `กำลังแก้ไข ${MODE_TEXT[s.mode]} ${editing.doc_no}` : `กำลังทำ ${MODE_TEXT[s.mode]}`);
   }
   // which shop sells: its stock, VAT registration and bill type

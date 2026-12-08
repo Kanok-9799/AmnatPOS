@@ -18,6 +18,9 @@ export async function render(app) {
   const bsel = await branchSelect("สาขา", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' });
   app.innerHTML = `<h2>รายการขาย</h2>${rangeBar(bsel + `<label>สถานะ<select id="st"><option value="active">ปกติ</option><option value="void">ยกเลิก</option><option value="quote">ใบเสนอราคา (ยังไม่เปิดบิล)</option><option value="quote_used">ใบเสนอราคา (เปิดบิลแล้ว)</option><option value="">ทั้งหมด</option></select></label>`)}
     <div class="stats" id="stats"></div><div id="list"></div>`;
+  // Sell > Quotation View opens this list on quotations
+  const stq = new URLSearchParams(location.hash.split("?")[1] || "").get("status");
+  if (stq && $(`#st option[value="${stq}"]`)) $("#st").value = stq;
   let page = 1;
   const load = async () => {
     const parts = [`date >= ${q(utcStart($("#from").value))}`, `date < ${q(utcEnd($("#to").value))}`, `status != "replaced"`];
