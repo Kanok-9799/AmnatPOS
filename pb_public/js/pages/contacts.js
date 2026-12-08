@@ -318,10 +318,9 @@ async function contactWindow(app, d) {
 }
 
 // ---------- duplicate customers (AmnatPOS) ----------
-// A group is the customers that share ONE same value: the same tax id + branch, the same name, or the same phone number.
+// The manager ticks which things must match (name, tax id, phone); a group is the customers that match on all of them.
 // Groups are never chained together (A~B by phone and B~C by name does not make A~C): chaining once put 15 unrelated
-// customers in one group. Only a record that matches the main one on two things (or the tax id) is ticked to merge.
-// The most recently updated record still in use is the main one (หลัก) by default.
+// customers in one group. The most recently updated record still in use is the main one (หลัก) by default.
 const TITLE = /^(นางสาว|น\.ส\.|นาย|นาง|คุณ|ร้าน)\s*/;
 const normName = (n) =>
   String(n || "")
@@ -354,56 +353,55 @@ export function sameAs(main, c) {
   return { why: out, sure: out.includes("เลขผู้เสียภาษี") || out.length >= 2 };
 }
 
-export async function findDuplicates() {
+/**
+ * Groups of customers that match on EVERY ticked condition (crit: { name, tax, phone }).
+ * A group is the customers sharing one same value for each ticked field; groups are never chained together.
+ */
+export async function findDuplicates(crit = { name: true, tax: false, phone: true }) {
+  if (!crit.name && !crit.tax && !crit.phone) return [];
   const list = (await col("customers").all({ filter: 'merged_into = ""', sort: "legacy_no" })).filter((c) => c.name);
   const byKey = new Map(); // key -> Set of indexes
-  const add = (key, i) => (byKey.get(key) || byKey.set(key, new Set()).get(key)).add(i);
   list.forEach((c, i) => {
-    const t = taxKey(c);
-    if (t) add(`เลขผู้เสียภาษีเดียวกัน|${t}`, i);
-    const n = normName(c.name);
-    if (n.length >= 2) add(`ชื่อเหมือนกัน|${n}`, i);
-    new Set(phones(c)).forEach((p) => add(`เบอร์โทรเดียวกัน|${p}`, i));
-  });
-  // One phone number is often shared by many different customers (a builder's number on every house he works on,
-  // the shop's own number). So a phone number alone groups only customers whose names are alike (one contains the other).
-  const alike = (a, b) => {
-    const x = normName(list[a].name), y = normName(list[b].name);
-    return x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x));
-  };
-  for (const [key, set] of [...byKey]) {
-    if (!key.startsWith("เบอร์โทรเดียวกัน|") || set.size < 2) continue;
-    byKey.delete(key);
-    const left = [...set];
-    let k = 0;
-    while (left.length) {
-      const first = left.shift();
-      const sub = [first, ...left.filter((j) => alike(first, j))];
-      sub.slice(1).forEach((j) => left.splice(left.indexOf(j), 1));
-      if (sub.length > 1) byKey.set(`${key}|${k++}`, new Set(sub));
+    let keys = [""];
+    if (crit.tax) {
+      const t = taxKey(c);
+      if (!t) return;
+      keys = keys.map((k) => `${k}|t:${t}`);
     }
-  }
-  // the same set of customers found by several keys is one group with several reasons
-  const sets = new Map();
-  for (const [key, set] of byKey) {
+    if (crit.name) {
+      const n = normName(c.name);
+      if (n.length < 2) return;
+      keys = keys.map((k) => `${k}|n:${n}`);
+    }
+    if (crit.phone) {
+      const ps = [...new Set(phones(c))];
+      if (!ps.length) return;
+      keys = keys.flatMap((k) => ps.map((p) => `${k}|p:${p}`));
+    }
+    keys.forEach((k) => (byKey.get(k) || byKey.set(k, new Set()).get(k)).add(i));
+  });
+  const sets = new Map(); // the same customers found through two phone numbers are one group
+  for (const set of byKey.values()) {
     if (set.size < 2) continue;
     const id = [...set].sort((a, b) => a - b).join(",");
-    const reason = key.slice(0, key.indexOf("|"));
-    (sets.get(id) || sets.set(id, { idx: [...set], reasons: new Set() }).get(id)).reasons.add(reason);
+    if (!sets.has(id)) sets.set(id, [...set]);
   }
-  const order = ["เลขผู้เสียภาษีเดียวกัน", "ชื่อเหมือนกัน", "เบอร์โทรเดียวกัน"];
+  const reasons = [crit.tax && "เลขผู้เสียภาษีเดียวกัน", crit.name && "ชื่อเหมือนกัน", crit.phone && "เบอร์โทรเดียวกัน"].filter(Boolean);
   return [...sets.values()]
-    .map((s) => {
-      const members = s.idx.map((i) => list[i]).sort((a, b) => b.active - a.active || stamp(b).localeCompare(stamp(a))); // a cancelled record is never the default main one
-      return { members, reasons: order.filter((r) => s.reasons.has(r)) };
-    })
-    .sort((a, b) => order.indexOf(a.reasons[0]) - order.indexOf(b.reasons[0]) || b.reasons.length - a.reasons.length || (a.members[0].legacy_no || 0) - (b.members[0].legacy_no || 0));
+    .map((idx) => ({ members: idx.map((i) => list[i]).sort((a, b) => b.active - a.active || stamp(b).localeCompare(stamp(a))), reasons })) // a cancelled record is never the default main one
+    .sort((a, b) => (a.members[0].legacy_no || 0) - (b.members[0].legacy_no || 0));
 }
 
 async function duplicateWindow(onDone) {
-  let groups = await findDuplicates();
-  // bill counts in one request (one request per customer overloaded the browser: "Failed to fetch")
-  const counts = new Map(Object.entries(await api("/pos/customers/sale-counts", { method: "POST", body: { ids: groups.flatMap((g) => g.members.map((c) => c.id)) } })));
+  const crit = { name: true, tax: false, phone: true };
+  let groups = [];
+  let counts = new Map();
+  const load = async () => {
+    groups = await findDuplicates(crit);
+    // bill counts in one request (one request per customer overloaded the browser: "Failed to fetch")
+    counts = new Map(Object.entries(await api("/pos/customers/sale-counts", { method: "POST", body: { ids: groups.flatMap((g) => g.members.map((c) => c.id)) } })));
+  };
+  await load();
   const paint = (dlg) => {
     $(".dupbody", dlg).innerHTML = groups.length
       ? groups
@@ -412,25 +410,72 @@ async function duplicateWindow(onDone) {
           <table><thead><tr><th>หลัก</th><th>รวม</th><th>ตรงกับหลัก</th><th>ID</th><th>ชื่อลูกค้า</th><th>เลขผู้เสียภาษี</th><th>สาขา</th><th>โทร / มือถือ</th><th>ที่อยู่</th><th class="n">บิล</th><th>Update Time</th></tr></thead><tbody>
           ${g.members
             .map(
-              (c, i) => `<tr class="${c.active ? "" : "void"}"><td class="c"><input type="radio" name="keep${gi}" value="${c.id}" ${i === 0 ? "checked" : ""}></td><td class="c"><input type="checkbox" value="${c.id}" ${i === 0 ? "disabled" : sameAs(g.members[0], c).sure ? "checked" : ""}></td>
+              (c, i) => `<tr class="${c.active ? "" : "void"}"><td class="c"><input type="radio" name="keep${gi}" value="${c.id}" ${i === 0 ? "checked" : ""}></td><td class="c"><input type="checkbox" value="${c.id}" ${i === 0 ? "disabled" : "checked"}></td>
               <td class="why">${i === 0 ? "—" : esc(sameAs(g.members[0], c).why.join(", "))}</td><td class="n">${c.legacy_no || ""}</td><td>${esc(c.name)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc([c.tel, c.mobile].filter(Boolean).join(" / "))}</td><td class="addr">${esc(fullAddress(c))}</td><td class="n">${counts.get(c.id) || 0}</td><td>${when(stamp(c))}</td></tr>`
             )
             .join("")}</tbody></table>
-          <div class="row"><span class="mut">ข้อมูลหลักตั้งเป็นรายการที่แก้ไขล่าสุดไว้ให้ เปลี่ยนได้ · ติ๊ก "รวม" ไว้ให้เฉพาะรายที่ตรงกับหลัก 2 อย่างขึ้นไปหรือเลขผู้เสียภาษีตรงกัน · ตรวจก่อนกดทุกครั้ง</span><button type="button" class="p" data-merge="${gi}">รวมกลุ่มนี้</button></div></fieldset>`
+          <div class="row"><span class="mut">ข้อมูลหลักตั้งเป็นรายการที่แก้ไขล่าสุดไว้ให้ เปลี่ยนได้ · ไม่ใช่คนเดียวกันให้เอาเครื่องหมาย "รวม" ออก</span><button type="button" class="p" data-merge="${gi}">รวมกลุ่มนี้</button></div></fieldset>`
           )
           .join("")
-      : `<p>ไม่พบข้อมูลลูกค้าที่ซ้ำกัน</p>`;
-    $(".dupcount", dlg).textContent = `${groups.length} กลุ่ม`;
+      : `<p>${crit.name || crit.tax || crit.phone ? "ไม่พบข้อมูลลูกค้าที่ซ้ำกันตามเงื่อนไขที่ติ๊ก" : "ติ๊กเงื่อนไขอย่างน้อย 1 ข้อ"}</p>`;
+    const n = groups.reduce((a, g) => a + g.members.length - 1, 0);
+    $(".dupcount", dlg).textContent = `${groups.length} กลุ่ม (รวมได้ ${n} รายการ)`;
+    $("#dupall", dlg).disabled = !groups.length;
+  };
+  // merge every group as ticked on screen, one group after another; a customer already merged in this run is skipped
+  const mergeAll = async (dlg) => {
+    const plan = $$(".dupg", dlg)
+      .map((fs) => ({ keep: $("input[type=radio]:checked", fs)?.value, merge: $$("input[type=checkbox]:checked", fs).map((x) => x.value) }))
+      .filter((p) => p.keep && p.merge.length);
+    const total = plan.reduce((a, p) => a + p.merge.length, 0);
+    if (!total) return toast('ไม่มีรายการที่ติ๊ก "รวม"', "err");
+    const what = [crit.name && "ชื่อ", crit.tax && "เลขผู้เสียภาษี", crit.phone && "เบอร์โทร"].filter(Boolean).join(" + ");
+    if (!(await confirmBox(`รวมทั้งหมด ${plan.length} กลุ่ม ${total} รายการ (ตรงกัน: ${what})?\nบิลและที่อยู่จะย้ายไปที่ข้อมูลหลักของแต่ละกลุ่ม รายการที่รวมจะถูกยกเลิก (ไม่ลบ)`, "รวมทั้งหมด"))) return;
+    const btn = $("#dupall", dlg);
+    btn.disabled = true;
+    const gone = new Set();
+    let done = 0, moved = 0, failed = 0;
+    for (const p of plan) {
+      const merge = p.merge.filter((id) => id !== p.keep && !gone.has(id));
+      if (gone.has(p.keep) || !merge.length) continue;
+      try {
+        const r = await api("/pos/customers/merge", { method: "POST", body: { keep: p.keep, merge } });
+        merge.forEach((id) => gone.add(id));
+        done += merge.length;
+        moved += r.moved || 0;
+      } catch {
+        failed++;
+      }
+      btn.textContent = `กำลังรวม ${done}/${total}`;
+    }
+    btn.textContent = "รวมทั้งหมด";
+    toast(`รวมแล้ว ${done} รายการ ย้ายข้อมูลที่เกี่ยวข้อง ${moved} รายการ${failed ? ` · ไม่สำเร็จ ${failed} กลุ่ม` : ""}`, failed ? "err" : undefined);
+    await load();
+    paint(dlg);
+    onDone?.();
   };
   await dialog({
     title: "ตรวจข้อมูลลูกค้าซ้ำ / รวมข้อมูล",
     wide: true,
-    body: `<p class="mut">หาจาก เลขผู้เสียภาษี+สาขาเดียวกัน, ชื่อเหมือนกัน (ไม่นับ บริษัท/จำกัด/หจก./คำนำหน้า) หรือเบอร์โทรเดียวกันและชื่อคล้ายกัน (1 กลุ่ม = ตรงกันด้วยค่าเดียวกัน ไม่โยงต่อกัน) · พบ <b class="dupcount"></b><br>
-      รวมแล้ว บิลเก่า ที่อยู่จัดส่ง และผู้ติดต่อ ย้ายไปอยู่ที่ข้อมูลหลัก ช่องที่ข้อมูลหลักว่างอยู่จะเติมจากรายการที่รวม ส่วนรายการที่รวมจะถูกยกเลิก (ไม่ลบ)</p><div class="dupbody"></div>`,
+    body: `<div class="dupcrit">ถือว่าซ้ำเมื่อตรงกันทุกข้อที่ติ๊ก:
+        <label><input type="checkbox" data-crit="name" checked> 1. ชื่อลูกค้า</label>
+        <label><input type="checkbox" data-crit="tax"> 2. เลขผู้เสียภาษี (+สาขา)</label>
+        <label><input type="checkbox" data-crit="phone" checked> 3. เบอร์โทร</label>
+        <span class="mut">พบ <b class="dupcount"></b></span>
+        <button type="button" id="dupall" class="p">รวมทั้งหมด</button></div>
+      <p class="mut">ชื่อไม่นับ บริษัท/จำกัด/หจก. และคำนำหน้าต้นชื่อ · รวมแล้ว บิลเก่า ที่อยู่จัดส่ง และผู้ติดต่อ ย้ายไปอยู่ที่ข้อมูลหลัก ช่องที่ข้อมูลหลักว่างอยู่จะเติมจากรายการที่รวม ส่วนรายการที่รวมจะถูกยกเลิก (ไม่ลบ) · "รวมทั้งหมด" รวมทุกกลุ่มตามที่ติ๊ก "หลัก" และ "รวม" ไว้บนจอ</p><div class="dupbody"></div>`,
     buttons: [{ label: "ปิด", value: null }],
     onOpen(dlg) {
       paint(dlg);
-      dlg.addEventListener("change", (e) => {
+      dlg.addEventListener("change", async (e) => {
+        if (e.target.matches("[data-crit]")) {
+          crit[e.target.dataset.crit] = e.target.checked;
+          $$("[data-crit]", dlg).forEach((x) => (x.disabled = true));
+          $(".dupbody", dlg).innerHTML = "<p>กำลังค้นหา...</p>";
+          try { await load(); } catch (err) { toast(err.message, "err"); }
+          $$("[data-crit]", dlg).forEach((x) => (x.disabled = false));
+          return paint(dlg);
+        }
         if (!e.target.matches("input[type=radio]")) return;
         const fs = e.target.closest("fieldset");
         const g = groups[+fs.dataset.g];
@@ -440,12 +485,14 @@ async function duplicateWindow(onDone) {
           const c = g.members.find((m) => m.id === cb.value);
           const isMain = c === main;
           const m = sameAs(main, c);
+          if (cb.disabled && !isMain) cb.checked = true; // the old main one joins the merge
+          if (isMain) cb.checked = false;
           cb.disabled = isMain;
-          cb.checked = !isMain && m.sure;
           $(".why", tr).textContent = isMain ? "—" : m.why.join(", ");
         });
       });
       dlg.addEventListener("click", async (e) => {
+        if (e.target.closest("#dupall")) return mergeAll(dlg);
         const b = e.target.closest("[data-merge]");
         if (!b) return;
         const g = groups[+b.dataset.merge];
@@ -459,7 +506,7 @@ async function duplicateWindow(onDone) {
           b.disabled = true;
           const r = await api("/pos/customers/merge", { method: "POST", body: { keep, merge } });
           toast(`รวมแล้ว ย้ายข้อมูลที่เกี่ยวข้อง ${r.moved} รายการ`);
-          groups = await findDuplicates();
+          await load();
           paint(dlg);
           onDone?.();
         } catch (err) {
