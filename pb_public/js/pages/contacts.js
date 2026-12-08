@@ -2,7 +2,7 @@
 // search fields on top, the Detail grid, buttons, then the picture box + Close on the left and
 // the tabs on the right: More Contact Name (both) and Shipping Address (customers).
 // Keys like SabuySoft: 1-3 (customers 1-4) work the buttons of the open tab when not typing in a field.
-import { auth, col, q } from "../api.js";
+import { api, auth, col, q } from "../api.js";
 import { $, $$, esc, fm, thDate, dialog, toast, field, select, formData, confirmBox } from "../ui.js";
 
 const STATUS = [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]];
@@ -114,7 +114,9 @@ async function contactWindow(app, d) {
       <span class="sp"></span>
       <button type="button" id="b_search" class="ic plain">🔍 Search (ค้นหา)</button>
     </div>
-    <div class="btnrow"><button type="button" id="b_excel" class="ic greenbtn">${ADD} Add From Excel File (เพิ่มจากไฟล์ Excel)</button></div>
+    <div class="btnrow"><button type="button" id="b_excel" class="ic greenbtn">${ADD} Add From Excel File (เพิ่มจากไฟล์ Excel)</button>${
+      d.collection === "customers" && mgr ? `<button type="button" id="b_dup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจข้อมูลซ้ำ / รวมลูกค้า</button>` : ""
+    }</div>
     <div class="cbottom">
       <div class="leftcol"><div class="pic"></div><div class="closecell"><button type="button" id="b_close" class="cancelbtn">⏻ Close</button></div></div>
       <div class="rightcol">
@@ -269,6 +271,7 @@ async function contactWindow(app, d) {
   $("#b_cn").addEventListener("click", () => soon("Manage Advance CN"));
   $("#b_excel").addEventListener("click", () => soon("Add From Excel File"));
   $("#b_search").addEventListener("click", run(search));
+  $("#b_dup")?.addEventListener("click", run(() => duplicateWindow(() => (items.length ? search() : null))));
   $("#b_close").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/sell")));
   $(".sfilter").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(search)(); } });
   $("#grid").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) selectRow(+tr.dataset.i); });
@@ -294,4 +297,126 @@ async function contactWindow(app, d) {
   paint();
   paintTab();
   return () => document.removeEventListener("keydown", onKey);
+}
+
+// ---------- duplicate customers (AmnatPOS) ----------
+// Groups customers that look like the same one (same tax id + branch, same name, or same phone number).
+// In each group the most recently updated record is the main one (หลัก) by default; the others are merged into it.
+const normName = (n) =>
+  String(n || "")
+    .replace(/\(?\s*สำนักงานใหญ่\s*\)?/g, "")
+    .replace(/ห้างหุ้นส่วนจำกัด|ห้างหุ้นส่วน|หจก\.?|บริษัท|บจก\.?|จำกัด|\(มหาชน\)|มหาชน|นางสาว|นาย|นาง|คุณ|ร้าน/g, "")
+    .replace(/[\s.,\-]/g, "")
+    .toLowerCase();
+const normBranch = (b) => {
+  const s = String(b || "").replace(/\s/g, "");
+  return !s || /สำนักงานใหญ่|^0+$/.test(s) ? "HQ" : s.replace(/^สาขา(ที่)?/, "").replace(/^0+/, "");
+};
+const phones = (c) => [c.tel, c.mobile].flatMap((t) => String(t || "").split(/[,/]/)).map((t) => t.replace(/\D/g, "")).filter((t) => t.length >= 9);
+const stamp = (c) => c.utime || c.updated || "";
+
+export async function findDuplicates() {
+  const list = (await col("customers").all({ filter: 'merged_into = ""', sort: "legacy_no" })).filter((c) => c.name);
+  const parent = list.map((_, i) => i);
+  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  const why = new Map(); // root -> reasons
+  const seen = new Map();
+  const link = (key, i, reason) => {
+    if (!seen.has(key)) return seen.set(key, i);
+    const a = root(seen.get(key));
+    const b = root(i);
+    if (a !== b) parent[b] = a;
+    (why.get(key) || why.set(key, new Set()).get(key)).add(reason);
+  };
+  list.forEach((c, i) => {
+    const tax = String(c.tax_id || "").replace(/\D/g, "");
+    if (tax.length >= 10) link(`t:${tax}:${normBranch(c.rd_branch)}`, i, "เลขผู้เสียภาษีเดียวกัน");
+    const n = normName(c.name);
+    if (n.length >= 2) link(`n:${n}`, i, "ชื่อเหมือนกัน");
+    phones(c).forEach((p) => link(`p:${p}`, i, "เบอร์โทรเดียวกัน"));
+  });
+  const groups = new Map();
+  list.forEach((c, i) => {
+    const r = root(i);
+    (groups.get(r) || groups.set(r, []).get(r)).push(c);
+  });
+  const reasonsOf = (members) => {
+    const ids = new Set(members.map((m) => m.id));
+    const out = new Set();
+    for (const [key, set] of why) {
+      const i = seen.get(key);
+      if (ids.has(list[i].id)) set.forEach((x) => out.add(x));
+    }
+    return [...out];
+  };
+  return [...groups.values()]
+    .filter((g) => g.length > 1)
+    .map((g) => ({ members: g.sort((a, b) => stamp(b).localeCompare(stamp(a))), reasons: reasonsOf(g) }));
+}
+
+async function duplicateWindow(onDone) {
+  let groups = await findDuplicates();
+  const counts = new Map();
+  await Promise.all(
+    groups.flatMap((g) => g.members).map(async (c) => counts.set(c.id, (await col("sales").list({ filter: `customer = ${q(c.id)}`, perPage: 1 })).totalItems))
+  );
+  const paint = (dlg) => {
+    $(".dupbody", dlg).innerHTML = groups.length
+      ? groups
+          .map(
+            (g, gi) => `<fieldset class="dupg" data-g="${gi}"><legend>กลุ่มที่ ${gi + 1} · ${esc(g.reasons.join(", "))}</legend>
+          <table><thead><tr><th>หลัก</th><th>รวม</th><th>ID</th><th>ชื่อลูกค้า</th><th>เลขผู้เสียภาษี</th><th>สาขา</th><th>โทร / มือถือ</th><th>ที่อยู่</th><th class="n">บิล</th><th>Update Time</th></tr></thead><tbody>
+          ${g.members
+            .map(
+              (c, i) => `<tr class="${c.active ? "" : "void"}"><td class="c"><input type="radio" name="keep${gi}" value="${c.id}" ${i === 0 ? "checked" : ""}></td><td class="c"><input type="checkbox" value="${c.id}" ${i === 0 ? "disabled" : "checked"}></td>
+              <td class="n">${c.legacy_no || ""}</td><td>${esc(c.name)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc([c.tel, c.mobile].filter(Boolean).join(" / "))}</td><td class="addr">${esc(fullAddress(c))}</td><td class="n">${counts.get(c.id) || 0}</td><td>${when(stamp(c))}</td></tr>`
+            )
+            .join("")}</tbody></table>
+          <div class="row"><span class="mut">ข้อมูลหลักตั้งเป็นรายการที่แก้ไขล่าสุดไว้ให้ เปลี่ยนได้ · ไม่ใช่คนเดียวกันให้เอาเครื่องหมาย "รวม" ออก</span><button type="button" class="p" data-merge="${gi}">รวมกลุ่มนี้</button></div></fieldset>`
+          )
+          .join("")
+      : `<p>ไม่พบข้อมูลลูกค้าที่ซ้ำกัน</p>`;
+    $(".dupcount", dlg).textContent = `${groups.length} กลุ่ม`;
+  };
+  await dialog({
+    title: "ตรวจข้อมูลลูกค้าซ้ำ / รวมข้อมูล",
+    wide: true,
+    body: `<p class="mut">หาจาก เลขผู้เสียภาษี+สาขาเดียวกัน, ชื่อเหมือนกัน (ไม่นับ บริษัท/จำกัด/หจก./คำนำหน้า) หรือเบอร์โทรเดียวกัน · พบ <b class="dupcount"></b><br>
+      รวมแล้ว บิลเก่า ที่อยู่จัดส่ง และผู้ติดต่อ ย้ายไปอยู่ที่ข้อมูลหลัก ช่องที่ข้อมูลหลักว่างอยู่จะเติมจากรายการที่รวม ส่วนรายการที่รวมจะถูกยกเลิก (ไม่ลบ)</p><div class="dupbody"></div>`,
+    buttons: [{ label: "ปิด", value: null }],
+    onOpen(dlg) {
+      paint(dlg);
+      dlg.addEventListener("change", (e) => {
+        if (!e.target.matches("input[type=radio]")) return;
+        const fs = e.target.closest("fieldset");
+        $$("input[type=checkbox]", fs).forEach((cb) => {
+          const main = cb.value === e.target.value;
+          cb.disabled = main;
+          if (main) cb.checked = false;
+        });
+      });
+      dlg.addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-merge]");
+        if (!b) return;
+        const g = groups[+b.dataset.merge];
+        const fs = b.closest("fieldset");
+        const keep = $("input[type=radio]:checked", fs).value;
+        const merge = $$("input[type=checkbox]:checked", fs).map((x) => x.value).filter((x) => x !== keep);
+        if (!merge.length) return toast('ติ๊ก "รวม" อย่างน้อย 1 รายการ', "err");
+        const k = g.members.find((c) => c.id === keep);
+        if (!(await confirmBox(`รวม ${merge.length} รายการ เข้ากับ "${k.name}" (ID ${k.legacy_no})?\nบิลและที่อยู่จะย้ายไปที่ข้อมูลหลัก`, "รวมข้อมูล"))) return;
+        try {
+          b.disabled = true;
+          const r = await api("/pos/customers/merge", { method: "POST", body: { keep, merge } });
+          toast(`รวมแล้ว ย้ายข้อมูลที่เกี่ยวข้อง ${r.moved} รายการ`);
+          groups = await findDuplicates();
+          paint(dlg);
+          onDone?.();
+        } catch (err) {
+          b.disabled = false;
+          toast(err.message, "err");
+        }
+      });
+    },
+  });
 }

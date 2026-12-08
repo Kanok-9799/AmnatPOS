@@ -303,3 +303,11 @@ td.sel { background: #eef5ff; }
 .ssp .tabs button { background: transparent; border: 1px solid transparent; border-bottom: 0; padding: 3px 8px; font-size: 14px; border-radius: 3px 3px 0 0; }
 .ssp .tabs button.on { background: #fff; border-color: #bbb; }
 .ssp .tpanel { background: #b2ebf2; padding: 6px; display: grid; grid-template-rows: auto 1fr auto; gap: 4px; min-height: 0; }
+.ssp .xbtn { background: #1f6fd1; color: #fff; border: 1px solid #154f99; padding: 4px 14px; }
+.dupg { border: 1px solid #ccc; margin: 0 0 12px; padding: 6px 10px; }
+.dupg legend { font-weight: 600; }
+.dupg table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.dupg th, .dupg td { border-bottom: 1px solid #eee; padding: 3px 6px; text-align: left; }
+.dupg td.addr { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dupg tr.void td { color: #a33; }
+.dupg .row { justify-content: space-between; align-items: center; margin-top: 6px; }
