@@ -262,6 +262,7 @@ def main():
             last_cost[pn] = f(max(pos, key=lambda l: l["CanUseTime"] or dt.datetime.min)["BuyPrice"])
 
     prods = rows(cur, "SELECT * FROM Product")
+    loc = {l["PN"]: s(l["Location"]) for l in rows(cur, "SELECT PN, Location FROM ProductLocation WHERE Status IS NULL AND Location IS NOT NULL")}
     pb.upsert(
         "products",
         [
@@ -271,7 +272,8 @@ def main():
                 "last_buy_cost": last_cost.get(p["PN"], f(p["StandardCost"])), "stock_qty": round(sum(f(l["Number"]) for l in by_pn.get(p["PN"], [])), 4),
                 "allow_decimal": p["AllowDecimal"] == 1, "vat": p["VatStatus"] != 0, "is_produced": p["FinishProduct"] == 1, "hot": p["HotProduct"] == 1,
                 "active": p["Status"] is None, "group": rid("gr", p["GroupID"]) if p["GroupID"] in group_ids else "", "brand": rid("br", p["BrandID"]) if p["BrandID"] in brand_ids else "",
-                "comment": s(p["Comment"]),
+                "comment": s(p["Comment"]), **{f"num_price{i}": f(p[f"NumPrice{i}"]) for i in range(2, 6)},
+                "location": loc.get(p["PN"], ""),
             }
             for p in prods
         ],
@@ -288,12 +290,23 @@ def main():
             {
                 "id": rid("pu", i + 1), "product": rid("pn", u["PN"]), "name": s(u["LUnit"])[:40], "factor": f(u["NumSPerLUnit"]) or 1, "barcode": s(u["Barcode"]),
                 **{f"price{k}": f(u[f"Price{k}"]) for k in range(1, 6)}, "min_price": f(u["MinPrice"]),
+                **{f"num_price{k}": f(u[f"NumPrice{k}"]) for k in range(2, 6)},
+                "m_unit": s(u["MUnit"])[:40], "m_per_l": f(u["NumMPerLUnit"]), "use_default": u["UseDefault"] == 1,
             }
             for i, u in enumerate(units)
             if u["PN"] in pn_ids and s(u["LUnit"])
         ],
         "หน่วยขายอื่น",
     )
+    jbs = rows(cur, "SELECT Barcode, PN FROM JoinBarcode WHERE Status IS NULL")
+    seen = set()
+    jrecs = []
+    for i, j in enumerate(jbs):
+        bc = s(j["Barcode"])
+        if bc and j["PN"] in pn_ids and bc not in seen:
+            seen.add(bc)
+            jrecs.append({"id": rid("jb", i + 1), "product": rid("pn", j["PN"]), "barcode": bc[:100]})
+    pb.upsert("join_barcodes", jrecs, "บาร์โค้ดร่วม")
 
     # ---------- stock on hand: FIFO lots ----------
     print("สต็อกคงเหลือ")

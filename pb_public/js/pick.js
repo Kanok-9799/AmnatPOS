@@ -11,6 +11,9 @@ export async function findByCode(code) {
   if (p) return { product: p, unit: null };
   const u = await col("product_units").first(`barcode = ${q(code)}`, { expand: "product" });
   if (u?.expand?.product) return { product: u.expand.product, unit: u };
+  // join barcodes (บาร์โค้ดร่วม): more barcodes of the same product
+  const j = await col("join_barcodes").first(`barcode = ${q(code)}`, { expand: "product" });
+  if (j?.expand?.product?.active) return { product: j.expand.product, unit: null };
   return null;
 }
 
