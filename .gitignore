@@ -1,0 +1,11 @@
+pocketbase
+pocketbase.exe
+pb.zip
+pb_data/
+archive/
+backups/
+config.bat
+__pycache__/
+*.pyc
+CHANGELOG.md
+LICENSE.md

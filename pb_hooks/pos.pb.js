@@ -1,0 +1,453 @@
+/// <reference path="../pb_data/types.d.ts" />
+// AmnatPOS server routes. All stock changes go through here inside one transaction.
+
+// ---------- first run: create shop, branch and first admin ----------
+routerAdd("GET", "/api/pos/setup", (e) => {
+  return e.json(200, { needed: $app.countRecords("users") === 0 });
+});
+
+routerAdd("POST", "/api/pos/setup", (e) => {
+  if ($app.countRecords("users") > 0) throw new ForbiddenError("ตั้งค่าเริ่มต้นไปแล้ว");
+  const body = e.requestInfo().body || {};
+  if (!body.email || !body.password || String(body.password).length < 8) {
+    throw new BadRequestError("กรอกอีเมลและรหัสผ่านอย่างน้อย 8 ตัว");
+  }
+  $app.runInTransaction((tx) => {
+    const branch = new Record(tx.findCollectionByNameOrId("branches"));
+    branch.set("code", "01");
+    branch.set("name", body.branch_name || "สำนักงานใหญ่");
+    branch.set("active", true);
+    tx.save(branch);
+
+    const s = new Record(tx.findCollectionByNameOrId("settings"));
+    s.set("company_name", body.company_name || "ชื่อร้าน");
+    s.set("vat_rate", 7);
+    s.set("default_vat_type", "include");
+    s.set("allow_negative_stock", true);
+    tx.save(s);
+
+    const u = new Record(tx.findCollectionByNameOrId("users"));
+    u.set("email", body.email);
+    u.setPassword(body.password);
+    u.set("name", body.name || "ผู้ดูแล");
+    u.set("role", "admin");
+    u.set("branch", branch.id);
+    u.set("active", true);
+    u.setVerified(true);
+    tx.save(u);
+  });
+  return e.json(200, { ok: true });
+});
+
+// ---------- sell ----------
+routerAdd(
+  "POST",
+  "/api/pos/sales",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    const body = e.requestInfo().body || {};
+    const auth = e.auth;
+    if (!auth.getBool("active")) throw new ForbiddenError("ผู้ใช้นี้ถูกปิดการใช้งาน");
+    const manager = pos.isManager(auth);
+    const lines = Array.isArray(body.lines) ? body.lines : [];
+    if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
+    if (body.replaces && !manager) throw new ForbiddenError("แก้ไขบิลได้เฉพาะผู้จัดการ");
+
+    let result = null;
+    $app.runInTransaction((tx) => {
+      const cfg = pos.getSettings(tx);
+      const vatType = ["exclude", "include", "none"].includes(body.vat_type) ? body.vat_type : cfg.defaultVatType;
+      let customer = null;
+      if (body.customer) customer = tx.findRecordById("customers", body.customer);
+      const level = Math.min(5, Math.max(1, parseInt(body.price_level || (customer && customer.getInt("price_level")) || 1)));
+      const branch = auth.getString("branch");
+      const when = manager && body.date ? new Date(body.date).toISOString() : new Date().toISOString();
+
+      // replaced bill keeps its number, edit_count + 1 (like the old program)
+      let old = null;
+      if (body.replaces) {
+        old = tx.findRecordById("sales", body.replaces);
+        if (old.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกหรือแก้ไขไปแล้ว");
+        pos.reverseMoves(tx, "sales", old.id, "sale_void", auth.id);
+        old.set("status", "replaced");
+        tx.save(old);
+      }
+
+      // build lines
+      const built = [];
+      lines.forEach((l, i) => {
+        const qty = pos.num(l.qty);
+        if (qty <= 0) throw new BadRequestError("จำนวนต้องมากกว่า 0 (บรรทัด " + (i + 1) + ")");
+        if (l.kind === "text") {
+          const price = pos.num(l.price);
+          built.push({ kind: "text", name: String(l.name || "").slice(0, 300), unit: String(l.unit || ""), factor: 1, qty, base_qty: 0, price_before_disc: price, disc_pct: 0, price, amount: pos.r2(qty * price), vat: l.vat !== false, note: l.note || "" });
+          return;
+        }
+        const p = tx.findRecordById("products", l.product);
+        let factor = 1;
+        let unitName = p.getString("unit");
+        let priceSrc = p;
+        if (l.unit && l.unit !== unitName) {
+          const u = tx.findFirstRecordByFilter("product_units", "product = {:p} && name = {:n}", { p: p.id, n: l.unit });
+          factor = u.getFloat("factor");
+          unitName = u.getString("name");
+          priceSrc = u;
+        }
+        if (!p.getBool("allow_decimal") && Math.abs(qty * factor - Math.round(qty * factor)) > 1e-9) {
+          throw new BadRequestError(p.getString("name") + " ขายเป็นทศนิยมไม่ได้");
+        }
+        const listPrice = priceSrc.getFloat("price" + level) || priceSrc.getFloat("price1");
+        const pbd = l.price === undefined || l.price === null || l.price === "" ? listPrice : pos.num(l.price);
+        const discPct = Math.min(100, Math.max(0, pos.num(l.disc_pct)));
+        const price = pos.r4(pbd * (1 - discPct / 100));
+        const minPrice = priceSrc.getFloat("min_price");
+        if (!manager && minPrice > 0 && price < minPrice) {
+          throw new BadRequestError(p.getString("name") + " ราคาต่ำกว่าราคาขั้นต่ำ " + minPrice);
+        }
+        built.push({ kind: "product", product: p, name: p.getString("name"), unit: unitName, factor, qty, base_qty: pos.r4(qty * factor), price_before_disc: pbd, disc_pct: discPct, price, amount: pos.r2(qty * price), vat: p.getBool("vat"), note: l.note || "" });
+      });
+
+      const totals = pos.billTotals(built, { discount_pct: body.discount_pct, discount_cash: body.discount_cash, charge_pct: body.charge_pct, vat_type: vatType, vat_rate: cfg.vatRate });
+
+      const docType = body.doc_type === "iv" ? "sale_iv" : "sale_abb";
+      // bill number: automatic, or typed by the user (like the "Auto" box in SabuySoft)
+      const manualNo = String(body.doc_no || "").trim().slice(0, 40);
+      let docNo;
+      if (manualNo && (!old || manualNo !== old.getString("doc_no"))) {
+        const dup = tx.findRecordsByFilter("sales", "doc_no = {:n} && status = 'active'", "", 1, 0, { n: manualNo });
+        if (dup.length) throw new BadRequestError("เลขที่บิล " + manualNo + " มีอยู่แล้ว");
+        docNo = manualNo;
+      } else {
+        docNo = old ? old.getString("doc_no") : pos.nextDocNo(tx, docType, branch, when);
+      }
+
+      // open shift of this cashier, if any
+      const shifts = tx.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "-opened_at", 1, 0, { u: auth.id });
+
+      const sale = new Record(tx.findCollectionByNameOrId("sales"));
+      const payMethod = ["cash", "transfer", "credit", "cheque", "card"].includes(body.pay_method) ? body.pay_method : "cash";
+      const creditDays = parseInt(body.credit_days || (customer && customer.getInt("credit_days")) || 0);
+      const cashReceived = pos.num(body.cash_received, totals.total);
+      if (payMethod === "cash" && cashReceived < totals.total) throw new BadRequestError("รับเงินน้อยกว่ายอดรวม");
+      sale.load({
+        branch,
+        doc_no: docNo,
+        doc_type: docType,
+        date: old ? old.getString("date") : when,
+        customer: customer ? customer.id : "",
+        customer_name: customer ? customer.getString("name") : String(body.customer_name || "เงินสด"),
+        user: auth.id,
+        shift: shifts.length ? shifts[0].id : "",
+        vat_type: vatType,
+        vat_rate: cfg.vatRate,
+        price_level: level,
+        credit_days: creditDays,
+        due_date: creditDays ? new Date(new Date(when).getTime() + creditDays * 86400000).toISOString() : "",
+        po_no: String(body.po_no || ""),
+        comment: String(body.comment || ""),
+        subtotal: totals.subtotal,
+        discount_pct: pos.num(body.discount_pct),
+        discount_amt: totals.discount_amt,
+        charge_pct: pos.num(body.charge_pct),
+        charge_amt: totals.charge_amt,
+        before_vat: totals.before_vat,
+        vat_amt: totals.vat_amt,
+        total: totals.total,
+        pay_method: payMethod,
+        cash_received: payMethod === "cash" ? cashReceived : 0,
+        change: payMethod === "cash" ? pos.r2(cashReceived - totals.total) : 0,
+        paid: payMethod !== "credit",
+        paid_amt: payMethod !== "credit" ? totals.total : 0,
+        status: "active",
+        edit_count: old ? old.getInt("edit_count") + 1 : 0,
+      });
+      tx.save(sale);
+
+      let costTotal = 0;
+      const itemsCol = tx.findCollectionByNameOrId("sale_items");
+      built.forEach((l, i) => {
+        let cost = 0;
+        if (l.kind === "product") {
+          cost = pos.consume(tx, l.product, l.base_qty, { branch, type: "sale", ref_collection: "sales", ref_id: sale.id, doc_no: docNo, user: auth.id }, cfg.allowNegative);
+        }
+        costTotal += cost;
+        const it = new Record(itemsCol);
+        it.load({
+          sale: sale.id, line: i + 1, kind: l.kind, product: l.kind === "product" ? l.product.id : "", name: l.name, unit: l.unit, factor: l.factor,
+          qty: l.qty, base_qty: l.base_qty, price_before_disc: l.price_before_disc, disc_pct: l.disc_pct, disc_amt: pos.r2((l.price_before_disc - l.price) * l.qty),
+          price: l.price, amount: l.amount, vat: l.vat, cost, note: l.note,
+        });
+        tx.save(it);
+      });
+      sale.set("cost_total", pos.r2(costTotal));
+      sale.set("profit", pos.r2(totals.before_vat - costTotal));
+      tx.save(sale);
+      result = { id: sale.id, doc_no: docNo, total: totals.total, change: sale.getFloat("change") };
+    });
+    return e.json(200, result);
+  },
+  $apis.requireAuth("users")
+);
+
+routerAdd(
+  "POST",
+  "/api/pos/sales/{id}/void",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    if (!pos.isManager(e.auth)) throw new ForbiddenError("ยกเลิกบิลได้เฉพาะผู้จัดการ");
+    const id = e.request.pathValue("id");
+    const body = e.requestInfo().body || {};
+    $app.runInTransaction((tx) => {
+      const sale = tx.findRecordById("sales", id);
+      if (sale.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกไปแล้ว");
+      pos.reverseMoves(tx, "sales", sale.id, "sale_void", e.auth.id);
+      sale.set("status", "void");
+      sale.set("void_reason", String(body.reason || ""));
+      tx.save(sale);
+    });
+    return e.json(200, { ok: true });
+  },
+  $apis.requireAuth("users")
+);
+
+// ---------- buy ----------
+routerAdd(
+  "POST",
+  "/api/pos/purchases",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    if (!pos.isManager(e.auth)) throw new ForbiddenError("บันทึกซื้อได้เฉพาะผู้จัดการ");
+    const body = e.requestInfo().body || {};
+    const lines = Array.isArray(body.lines) ? body.lines : [];
+    if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
+    let result = null;
+    $app.runInTransaction((tx) => {
+      const cfg = pos.getSettings(tx);
+      const vatType = ["exclude", "include", "none"].includes(body.vat_type) ? body.vat_type : "exclude";
+      const supplier = body.supplier ? tx.findRecordById("suppliers", body.supplier) : null;
+      const branch = e.auth.getString("branch");
+      const when = body.date ? new Date(body.date).toISOString() : new Date().toISOString();
+
+      const built = lines.map((l, i) => {
+        const p = tx.findRecordById("products", l.product);
+        let factor = 1;
+        let unitName = p.getString("unit");
+        if (l.unit && l.unit !== unitName) {
+          const u = tx.findFirstRecordByFilter("product_units", "product = {:p} && name = {:n}", { p: p.id, n: l.unit });
+          factor = u.getFloat("factor");
+          unitName = u.getString("name");
+        }
+        const qty = pos.num(l.qty);
+        if (qty <= 0) throw new BadRequestError("จำนวนต้องมากกว่า 0 (บรรทัด " + (i + 1) + ")");
+        const pbd = pos.num(l.price);
+        const discPct = Math.min(100, Math.max(0, pos.num(l.disc_pct)));
+        const price = pos.r4(pbd * (1 - discPct / 100));
+        return { product: p, name: p.getString("name"), unit: unitName, factor, qty, base_qty: pos.r4(qty * factor), price_before_disc: pbd, disc_pct: discPct, price, amount: pos.r2(qty * price), vat: true };
+      });
+      const totals = pos.billTotals(built, { discount_pct: body.discount_pct, discount_cash: body.discount_cash, vat_type: vatType, vat_rate: cfg.vatRate });
+      const docNo = pos.nextDocNo(tx, "purchase", branch, when);
+      const creditDays = parseInt(body.credit_days || (supplier && supplier.getInt("credit_days")) || 0);
+
+      const pu = new Record(tx.findCollectionByNameOrId("purchases"));
+      pu.load({
+        branch, doc_no: docNo, supplier_doc_no: String(body.supplier_doc_no || ""), date: when,
+        tax_date: body.tax_date ? new Date(body.tax_date).toISOString() : when,
+        supplier: supplier ? supplier.id : "", user: e.auth.id, vat_type: vatType, vat_rate: cfg.vatRate, credit_days: creditDays,
+        due_date: creditDays ? new Date(new Date(when).getTime() + creditDays * 86400000).toISOString() : "",
+        subtotal: totals.subtotal, discount_pct: pos.num(body.discount_pct), discount_amt: totals.discount_amt,
+        before_vat: totals.before_vat, vat_amt: totals.vat_amt, total: totals.total,
+        paid: !!body.paid, paid_amt: body.paid ? totals.total : 0, status: "active", comment: String(body.comment || ""),
+      });
+      tx.save(pu);
+
+      // cost per smallest unit, ex VAT, after the bill discount
+      const discRatio = totals.subtotal ? (totals.subtotal - totals.discount_amt) / totals.subtotal : 1;
+      const itemsCol = tx.findCollectionByNameOrId("purchase_items");
+      built.forEach((l, i) => {
+        let net = l.amount * discRatio;
+        if (vatType === "include") net = net / (1 + cfg.vatRate / 100);
+        const unitCost = l.base_qty ? pos.r4(net / l.base_qty) : 0;
+        pos.addLot(tx, l.product, l.base_qty, unitCost, {
+          branch, source: "purchase", source_id: pu.id, doc_no: docNo, date: when, vat_pct: vatType === "none" ? 0 : cfg.vatRate,
+          moveType: "purchase", ref_collection: "purchases", user: e.auth.id,
+        });
+        l.product.set("last_buy_cost", unitCost);
+        tx.save(l.product);
+        const it = new Record(itemsCol);
+        it.load({
+          purchase: pu.id, line: i + 1, product: l.product.id, name: l.name, unit: l.unit, factor: l.factor, qty: l.qty, base_qty: l.base_qty,
+          price_before_disc: l.price_before_disc, disc_pct: l.disc_pct, disc_amt: pos.r2((l.price_before_disc - l.price) * l.qty), price: l.price, amount: l.amount, unit_cost: unitCost,
+        });
+        tx.save(it);
+      });
+      result = { id: pu.id, doc_no: docNo, total: totals.total };
+    });
+    return e.json(200, result);
+  },
+  $apis.requireAuth("users")
+);
+
+routerAdd(
+  "POST",
+  "/api/pos/purchases/{id}/void",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    if (!pos.isManager(e.auth)) throw new ForbiddenError("ยกเลิกบิลซื้อได้เฉพาะผู้จัดการ");
+    const id = e.request.pathValue("id");
+    $app.runInTransaction((tx) => {
+      const pu = tx.findRecordById("purchases", id);
+      if (pu.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกไปแล้ว");
+      pos.reverseMoves(tx, "purchases", pu.id, "purchase_void", e.auth.id);
+      pu.set("status", "void");
+      tx.save(pu);
+    });
+    return e.json(200, { ok: true });
+  },
+  $apis.requireAuth("users")
+);
+
+// ---------- stock adjust / count ----------
+// body: { product, mode: "set" | "delta", qty, note }   qty in the smallest unit
+routerAdd(
+  "POST",
+  "/api/pos/stock/adjust",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    if (!pos.isManager(e.auth)) throw new ForbiddenError("ปรับสต็อกได้เฉพาะผู้จัดการ");
+    const body = e.requestInfo().body || {};
+    let result = null;
+    $app.runInTransaction((tx) => {
+      const p = tx.findRecordById("products", body.product);
+      const current = p.getFloat("stock_qty");
+      const delta = pos.r4(body.mode === "set" ? pos.num(body.qty) - current : pos.num(body.qty));
+      const type = body.mode === "set" ? "count" : "adjust";
+      const branch = e.auth.getString("branch");
+      const docNo = pos.nextDocNo(tx, "adjust", branch);
+      if (delta > 0) {
+        pos.addLot(tx, p, delta, p.getFloat("last_buy_cost") || p.getFloat("std_cost"), {
+          branch, source: "adjust", source_id: "", doc_no: docNo, moveType: type, ref_collection: "", user: e.auth.id, note: String(body.note || ""),
+        });
+      } else if (delta < 0) {
+        pos.consume(tx, p, -delta, { branch, type, doc_no: docNo, user: e.auth.id, note: String(body.note || "") }, true);
+      }
+      result = { doc_no: docNo, before: current, after: pos.r4(current + delta), delta };
+    });
+    return e.json(200, result);
+  },
+  $apis.requireAuth("users")
+);
+
+// ---------- shifts / cash drawer ----------
+routerAdd(
+  "POST",
+  "/api/pos/shifts/open",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    const body = e.requestInfo().body || {};
+    const open = $app.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "", 1, 0, { u: e.auth.id });
+    if (open.length) throw new BadRequestError("มีกะที่เปิดอยู่แล้ว");
+    const s = new Record($app.findCollectionByNameOrId("shifts"));
+    s.load({ branch: e.auth.getString("branch"), user: e.auth.id, terminal: String(body.terminal || ""), opened_at: new Date().toISOString(), opening_cash: pos.num(body.opening_cash), status: "open" });
+    $app.save(s);
+    return e.json(200, { id: s.id });
+  },
+  $apis.requireAuth("users")
+);
+
+routerAdd(
+  "POST",
+  "/api/pos/shifts/cash",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    const body = e.requestInfo().body || {};
+    const open = $app.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "", 1, 0, { u: e.auth.id });
+    if (!open.length) throw new BadRequestError("ยังไม่ได้เปิดกะ");
+    const amount = pos.num(body.amount);
+    if (amount <= 0) throw new BadRequestError("จำนวนเงินต้องมากกว่า 0");
+    const m = new Record($app.findCollectionByNameOrId("cash_moves"));
+    m.load({ shift: open[0].id, type: body.type === "out" ? "out" : "in", amount, note: String(body.note || ""), user: e.auth.id });
+    $app.save(m);
+    return e.json(200, { ok: true });
+  },
+  $apis.requireAuth("users")
+);
+
+routerAdd(
+  "POST",
+  "/api/pos/shifts/close",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    const body = e.requestInfo().body || {};
+    const open = $app.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "", 1, 0, { u: e.auth.id });
+    if (!open.length) throw new BadRequestError("ยังไม่ได้เปิดกะ");
+    const s = open[0];
+    const sum = (col, filter) => {
+      const rows = arrayOf(new DynamicModel({ total: -0 }));
+      $app.db().newQuery("SELECT COALESCE(SUM(" + col + "),0) AS total FROM " + filter).bind({ s: s.id }).all(rows);
+      return rows.length ? rows[0].total : 0;
+    };
+    const cashSales = sum("total", "sales WHERE shift = {:s} AND status = 'active' AND pay_method = 'cash'");
+    const cashIn = sum("amount", "cash_moves WHERE shift = {:s} AND type = 'in'");
+    const cashOut = sum("amount", "cash_moves WHERE shift = {:s} AND type = 'out'");
+    const expected = pos.r2(s.getFloat("opening_cash") + cashSales + cashIn - cashOut);
+    const counted = pos.num(body.counted_cash);
+    s.load({ closed_at: new Date().toISOString(), cash_sales: pos.r2(cashSales), cash_in: cashIn, cash_out: cashOut, expected_cash: expected, counted_cash: counted, difference: pos.r2(counted - expected), status: "closed", comment: String(body.comment || "") });
+    $app.save(s);
+    return e.json(200, { expected_cash: expected, counted_cash: counted, difference: s.getFloat("difference"), cash_sales: pos.r2(cashSales) });
+  },
+  $apis.requireAuth("users")
+);
+
+// ---------- reports ----------
+// GET /api/pos/reports/sales?from=2026-12-01&to=2026-12-31   (dates in Thai local time)
+routerAdd(
+  "GET",
+  "/api/pos/reports/sales",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    if (!pos.isManager(e.auth)) throw new ForbiddenError("ดูรายงานได้เฉพาะผู้จัดการ");
+    const q = e.requestInfo().query || {};
+    const from = new Date(new Date((q.from || "2000-01-01") + "T00:00:00Z").getTime() - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
+    const to = new Date(new Date((q.to || "2999-12-31") + "T00:00:00Z").getTime() + 86400000 - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
+    const byDay = arrayOf(new DynamicModel({ day: "", bills: 0, total: -0, before_vat: -0, vat: -0, cost: -0, profit: -0 }));
+    $app
+      .db()
+      .newQuery(
+        "SELECT strftime('%Y-%m-%d', datetime(date, '+7 hours')) AS day, COUNT(*) AS bills, SUM(total) AS total, SUM(before_vat) AS before_vat, SUM(vat_amt) AS vat, SUM(cost_total) AS cost, SUM(profit) AS profit " +
+          "FROM sales WHERE status = 'active' AND date >= {:from} AND date < {:to} GROUP BY day ORDER BY day"
+      )
+      .bind({ from, to })
+      .all(byDay);
+    const top = arrayOf(new DynamicModel({ product: "", name: "", qty: -0, amount: -0, cost: -0 }));
+    $app
+      .db()
+      .newQuery(
+        "SELECT i.product AS product, MAX(i.name) AS name, SUM(i.base_qty) AS qty, SUM(i.amount) AS amount, SUM(i.cost) AS cost " +
+          "FROM sale_items i JOIN sales s ON s.id = i.sale WHERE s.status = 'active' AND s.date >= {:from} AND s.date < {:to} AND i.kind = 'product' " +
+          "GROUP BY i.product ORDER BY amount DESC LIMIT 50"
+      )
+      .bind({ from, to })
+      .all(top);
+    return e.json(200, { by_day: byDay, top_products: top });
+  },
+  $apis.requireAuth("users")
+);
+
+// ---------- login log ----------
+onRecordAuthRequest((e) => {
+  try {
+    const log = new Record($app.findCollectionByNameOrId("login_logs"));
+    log.set("user", e.record.id);
+    log.set("user_name", e.record.getString("name"));
+    log.set("action", "login");
+    log.set("ip", e.realIP());
+    log.set("agent", String((e.requestInfo().headers || {})["user_agent"] || "").slice(0, 300));
+    $app.save(log);
+  } catch (err) {
+    console.log("login log failed", err);
+  }
+  if (e.record.getBool("active") === false && e.record.getString("role") !== "") {
+    throw new ForbiddenError("ผู้ใช้นี้ถูกปิดการใช้งาน");
+  }
+  return e.next();
+}, "users");

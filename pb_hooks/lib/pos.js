@@ -1,0 +1,233 @@
+// Shared POS logic. Loaded with require() inside each route handler,
+// because PocketBase runs every handler in its own isolated JS VM.
+
+const TH_OFFSET_MS = 7 * 3600 * 1000; // Asia/Bangkok, used for document numbers
+
+function r2(x) {
+  return Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+}
+function r4(x) {
+  return Math.round((Number(x) + Number.EPSILON) * 10000) / 10000;
+}
+function num(x, def) {
+  const v = Number(x);
+  return isFinite(v) ? v : def === undefined ? 0 : def;
+}
+
+function role(auth) {
+  return auth ? auth.getString("role") : "";
+}
+function isManager(auth) {
+  const r = role(auth);
+  return r === "admin" || r === "manager";
+}
+
+function getSettings(app) {
+  const list = app.findRecordsByFilter("settings", "id != ''", "created", 1, 0);
+  const s = list.length ? list[0] : null;
+  return {
+    vatRate: s ? s.getFloat("vat_rate") : 7,
+    defaultVatType: (s && s.getString("default_vat_type")) || "include",
+    allowNegative: s ? s.getBool("allow_negative_stock") : true,
+  };
+}
+
+// ---------- document numbers: e.g. IV691207-001 (Thai year) ----------
+const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", purchase: "RC", adjust: "AJ" };
+
+function nextDocNo(app, docType, branchId, when) {
+  const t = new Date((when ? new Date(when).getTime() : Date.now()) + TH_OFFSET_MS);
+  const yy = String((t.getUTCFullYear() + 543) % 100).padStart(2, "0");
+  const mm = String(t.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(t.getUTCDate()).padStart(2, "0");
+
+  let seq = null;
+  const found = app.findRecordsByFilter(
+    "doc_sequences",
+    "doc_type = {:t} && (branch = {:b} || branch = '')",
+    "-branch",
+    1,
+    0,
+    { t: docType, b: branchId || "" }
+  );
+  if (found.length) {
+    seq = found[0];
+  } else {
+    seq = new Record(app.findCollectionByNameOrId("doc_sequences"));
+    seq.set("doc_type", docType);
+    seq.set("prefix", DEFAULT_PREFIX[docType] || docType.toUpperCase());
+    seq.set("use_year", true);
+    seq.set("use_month", true);
+    seq.set("use_day", true);
+    seq.set("digits", 3);
+    seq.set("reset", "daily");
+    seq.set("next_number", 1);
+  }
+  const reset = seq.getString("reset") || "daily";
+  const key = reset === "daily" ? yy + mm + dd : reset === "monthly" ? yy + mm : reset === "yearly" ? yy : "";
+  let next = seq.getInt("next_number") || 1;
+  if (seq.getString("period_key") !== key) next = 1;
+
+  let datePart = "";
+  if (seq.getBool("use_year")) datePart += yy;
+  if (seq.getBool("use_month")) datePart += mm;
+  if (seq.getBool("use_day")) datePart += dd;
+  const digits = seq.getInt("digits") || 3;
+  const no = seq.getString("prefix") + datePart + (datePart ? "-" : "") + String(next).padStart(digits, "0");
+
+  seq.set("period_key", key);
+  seq.set("next_number", next + 1);
+  app.save(seq);
+  return no;
+}
+
+// ---------- stock (FIFO lots, quantities in the smallest unit) ----------
+function addMove(app, p) {
+  const m = new Record(app.findCollectionByNameOrId("stock_moves"));
+  for (const k in p) if (p[k] !== undefined && p[k] !== null) m.set(k, p[k]);
+  app.save(m);
+  return m;
+}
+
+function setStockQty(app, product, delta) {
+  const q = r4(product.getFloat("stock_qty") + delta);
+  product.set("stock_qty", q);
+  app.save(product);
+  return q;
+}
+
+// Take qty out of the oldest lots first. Returns total cost (ex VAT).
+function consume(app, product, qty, ctx, allowNegative) {
+  let left = r4(qty);
+  let cost = 0;
+  let balance = product.getFloat("stock_qty");
+  const lots = app.findRecordsByFilter(
+    "stock_lots",
+    "product = {:p} && qty_left > 0",
+    "date,created",
+    0,
+    0,
+    { p: product.id }
+  );
+  for (const lot of lots) {
+    if (left <= 0) break;
+    const take = Math.min(left, lot.getFloat("qty_left"));
+    lot.set("qty_left", r4(lot.getFloat("qty_left") - take));
+    app.save(lot);
+    const uc = lot.getFloat("unit_cost");
+    cost += take * uc;
+    left = r4(left - take);
+    balance = r4(balance - take);
+    addMove(app, Object.assign({}, ctx, { product: product.id, lot: lot.id, qty: -take, unit_cost: uc, balance_after: balance }));
+  }
+  if (left > 0) {
+    if (!allowNegative) {
+      throw new BadRequestError("สต็อกไม่พอ: " + product.getString("name") + " ขาดอีก " + left + " " + product.getString("unit"));
+    }
+    const uc = product.getFloat("last_buy_cost") || product.getFloat("std_cost");
+    cost += left * uc;
+    balance = r4(balance - left);
+    addMove(app, Object.assign({}, ctx, { product: product.id, qty: -left, unit_cost: uc, balance_after: balance, note: "ขายเกินสต็อก" }));
+  }
+  product.set("stock_qty", balance);
+  app.save(product);
+  return r2(cost);
+}
+
+function addLot(app, product, qty, unitCost, p) {
+  const lot = new Record(app.findCollectionByNameOrId("stock_lots"));
+  lot.set("product", product.id);
+  lot.set("branch", p.branch || "");
+  lot.set("source", p.source);
+  lot.set("source_id", p.source_id || "");
+  lot.set("doc_no", p.doc_no || "");
+  lot.set("date", p.date || new Date().toISOString());
+  lot.set("qty_in", r4(qty));
+  lot.set("qty_left", r4(qty));
+  lot.set("unit_cost", r4(unitCost));
+  lot.set("vat_pct", p.vat_pct || 0);
+  app.save(lot);
+  const balance = setStockQty(app, product, qty);
+  addMove(app, {
+    product: product.id,
+    branch: p.branch || "",
+    lot: lot.id,
+    type: p.moveType,
+    qty: r4(qty),
+    unit_cost: r4(unitCost),
+    balance_after: balance,
+    ref_collection: p.ref_collection || "",
+    ref_id: p.source_id || "",
+    doc_no: p.doc_no || "",
+    user: p.user || "",
+    note: p.note || "",
+  });
+  return lot;
+}
+
+// Undo the stock moves of a document (sale void, purchase void).
+function reverseMoves(app, refCollection, refId, moveType, user) {
+  const moves = app.findRecordsByFilter(
+    "stock_moves",
+    "ref_collection = {:c} && ref_id = {:id} && type != {:t}",
+    "created",
+    0,
+    0,
+    { c: refCollection, id: refId, t: moveType }
+  );
+  for (const m of moves) {
+    const product = app.findRecordById("products", m.getString("product"));
+    const qty = m.getFloat("qty"); // negative for a sale, positive for a purchase
+    const lotId = m.getString("lot");
+    if (qty < 0) {
+      // goods come back: refill the same lot when we have it
+      if (lotId) {
+        const lot = app.findRecordById("stock_lots", lotId);
+        lot.set("qty_left", r4(lot.getFloat("qty_left") - qty));
+        app.save(lot);
+        const bal = setStockQty(app, product, -qty);
+        addMove(app, { product: product.id, branch: m.getString("branch"), lot: lotId, type: moveType, qty: -qty, unit_cost: m.getFloat("unit_cost"), balance_after: bal, ref_collection: refCollection, ref_id: refId, doc_no: m.getString("doc_no"), user });
+      } else {
+        addLot(app, product, -qty, m.getFloat("unit_cost"), { source: "return", source_id: refId, doc_no: m.getString("doc_no"), moveType, ref_collection: refCollection, user, branch: m.getString("branch") });
+      }
+    } else if (qty > 0) {
+      // goods leave again: only the part of the lot that is still unsold can be removed
+      const lot = lotId ? app.findRecordById("stock_lots", lotId) : null;
+      if (lot && lot.getFloat("qty_left") < qty - 0.00001) {
+        throw new BadRequestError("ยกเลิกไม่ได้ เพราะสินค้า " + product.getString("name") + " จากบิลนี้ถูกขายไปแล้วบางส่วน");
+      }
+      if (lot) {
+        lot.set("qty_left", r4(lot.getFloat("qty_left") - qty));
+        app.save(lot);
+      }
+      const bal = setStockQty(app, product, -qty);
+      addMove(app, { product: product.id, branch: m.getString("branch"), lot: lotId, type: moveType, qty: -qty, unit_cost: m.getFloat("unit_cost"), balance_after: bal, ref_collection: refCollection, ref_id: refId, doc_no: m.getString("doc_no"), user });
+    }
+  }
+}
+
+// ---------- money ----------
+// lines: [{amount, vat}], returns bill totals the same way SabuySoft shows them
+function billTotals(lines, opt) {
+  const subtotal = r2(lines.reduce((s, l) => s + l.amount, 0));
+  const vatableLines = r2(lines.filter((l) => l.vat).reduce((s, l) => s + l.amount, 0));
+  const discount = r2(subtotal * num(opt.discount_pct) / 100 + num(opt.discount_cash));
+  const afterDisc = r2(subtotal - discount);
+  const charge = r2(afterDisc * num(opt.charge_pct) / 100);
+  const gross = r2(afterDisc + charge);
+  const vatable = subtotal ? r2(vatableLines * gross / subtotal) : 0;
+  const rate = num(opt.vat_rate, 7);
+  let vat = 0;
+  let beforeVat = gross;
+  let total = gross;
+  if (opt.vat_type === "exclude") {
+    vat = r2(vatable * rate / 100);
+    total = r2(gross + vat);
+  } else if (opt.vat_type === "include") {
+    vat = r2(vatable * rate / (100 + rate));
+    beforeVat = r2(gross - vat);
+  }
+  return { subtotal, discount_amt: discount, charge_amt: charge, before_vat: beforeVat, vat_amt: vat, total };
+}
+
+module.exports = { r2, r4, num, role, isManager, getSettings, nextDocNo, consume, addLot, addMove, reverseMoves, billTotals, TH_OFFSET_MS };

@@ -1,0 +1,144 @@
+// Small UI helpers shared by all pages.
+export const $ = (s, root = document) => root.querySelector(s);
+export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+export const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+export const fm = (n, d = 2) =>
+  (Number(n) || 0).toLocaleString("th-TH", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fq = (n) => (Number(n) || 0).toLocaleString("th-TH", { maximumFractionDigits: 4 });
+export const r2 = (x) => Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+
+// Thai date: 19/11/2569 15:48
+export function thDate(iso, withTime = true) {
+  if (!iso) return "";
+  const d = new Date(iso.replace(" ", "T"));
+  if (isNaN(d)) return "";
+  const p = (x) => String(x).padStart(2, "0");
+  const s = `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear() + 543}`;
+  return withTime ? `${s} ${p(d.getHours())}:${p(d.getMinutes())}` : s;
+}
+// yyyy-mm-dd in local time, for <input type=date>
+export const ymd = (d = new Date()) => {
+  const p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+// local yyyy-mm-dd -> UTC string PocketBase filters understand
+export const utcStart = (day) => new Date(day + "T00:00:00").toISOString().replace("T", " ");
+export const utcEnd = (day) => new Date(new Date(day + "T00:00:00").getTime() + 86400000).toISOString().replace("T", " ");
+
+export function toast(msg, kind = "") {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "on " + kind;
+  clearTimeout(t._h);
+  t._h = setTimeout(() => (t.className = ""), kind === "err" ? 5000 : 2500);
+}
+
+export const debounce = (fn, ms = 250) => {
+  let h;
+  return (...a) => {
+    clearTimeout(h);
+    h = setTimeout(() => fn(...a), ms);
+  };
+};
+
+// Modal dialog. `body` is HTML; buttons: [{label, value, cls}]. Resolves with the button value
+// (or null on Esc). If `onOpen` is given it gets the dialog element.
+export function dialog({ title, body, buttons = [{ label: "ปิด", value: null }], wide = false, onOpen, onSubmit }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = wide ? "wide" : "";
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3><div class="dlg-body">${body}</div>
+      <div class="dlg-btns">${buttons.map((b, i) => `<button value="${i}" class="${b.cls || ""}" ${b.submit ? 'type="submit"' : 'type="button"'}>${esc(b.label)}</button>`).join("")}</div></form>`;
+    document.body.appendChild(dlg);
+    const done = (v) => {
+      dlg.close();
+      dlg.remove();
+      resolve(v);
+    };
+    dlg.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      done(null);
+    });
+    dlg.querySelectorAll(".dlg-btns button").forEach((btn) =>
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        const b = buttons[+btn.value];
+        if (b.submit && onSubmit) {
+          const form = dlg.querySelector("form");
+          if (!form.reportValidity()) return;
+          btn.disabled = true;
+          try {
+            const r = await onSubmit(dlg);
+            if (r !== false) done(r === undefined ? b.value : r);
+          } catch (err) {
+            toast(err.message, "err");
+          } finally {
+            btn.disabled = false;
+          }
+          return;
+        }
+        done(b.value);
+      })
+    );
+    dlg.querySelector("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const sub = [...dlg.querySelectorAll(".dlg-btns button")].find((x) => x.type === "submit");
+      sub?.click();
+    });
+    dlg.showModal();
+    onOpen?.(dlg);
+    const first = dlg.querySelector("[autofocus], input, select, textarea");
+    first?.focus();
+    first?.select?.();
+  });
+}
+
+export const confirmBox = (msg, okLabel = "ตกลง") =>
+  dialog({ title: "ยืนยัน", body: `<p>${esc(msg)}</p>`, buttons: [{ label: "ยกเลิก", value: false }, { label: okLabel, value: true, cls: "p" }] });
+
+// Read a form's named fields into an object. Numbers for type=number, booleans for checkboxes.
+export function formData(root) {
+  const o = {};
+  $$("[name]", root).forEach((el) => {
+    if (el.type === "checkbox") o[el.name] = el.checked;
+    else if (el.type === "number") o[el.name] = el.value === "" ? 0 : Number(el.value);
+    else o[el.name] = el.value.trim();
+  });
+  return o;
+}
+
+export function field(label, name, value = "", attrs = "") {
+  return `<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+}
+export function checkbox(label, name, checked) {
+  return `<label class="chk"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}> ${esc(label)}</label>`;
+}
+export function select(label, name, options, value, attrs = "") {
+  return `<label>${esc(label)}<select name="${name}" ${attrs}>${options
+    .map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(value) ? "selected" : ""}>${esc(t)}</option>`)
+    .join("")}</select></label>`;
+}
+
+export function table(headers, rows, empty = "ยังไม่มีข้อมูล") {
+  return `<div class="tw"><table><thead><tr>${headers
+    .map((h) => (h.startsWith("#") ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`))
+    .join("")}</tr></thead><tbody>${rows.length ? rows.join("") : `<tr><td colspan="${headers.length}" class="mut">${esc(empty)}</td></tr>`}</tbody></table></div>`;
+}
+
+export function pager(page, totalPages, onGo) {
+  const el = document.createElement("div");
+  el.className = "pager";
+  el.innerHTML = `<button ${page <= 1 ? "disabled" : ""} data-p="${page - 1}">‹ ก่อนหน้า</button><span>หน้า ${page} / ${Math.max(1, totalPages)}</span><button ${page >= totalPages ? "disabled" : ""} data-p="${page + 1}">ถัดไป ›</button>`;
+  el.addEventListener("click", (e) => {
+    const p = e.target.dataset?.p;
+    if (p) onGo(+p);
+  });
+  return el;
+}
+
+export const VAT_TYPES = [["include", "รวมใน"], ["exclude", "แยกนอก"], ["none", "ไม่คิดภาษี"]];
+export const PAY_METHODS = [["cash", "เงินสด"], ["transfer", "โอน"], ["credit", "เงินเชื่อ"], ["cheque", "เช็ค"], ["card", "บัตร"]];
+export const label = (pairs, v) => (pairs.find((p) => p[0] === v) || [v, v])[1];
