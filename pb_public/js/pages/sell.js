@@ -108,7 +108,7 @@ export async function render(app) {
       ${fromQuote ? `<span class="mut">เปิดบิลจากใบเสนอราคา <b>${esc(fromQuote.doc_no)}</b></span>` : ""}
     </div>
     <div class="head">
-      ${blist.length > 1 ? `<label>ขายในนามร้าน<select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}${b.vat_registered ? "" : " (ไม่จด VAT)"}</option>`).join("")}</select></label>` : ""}
+      ${blist.length > 1 ? `<label>ขายในนามร้าน<select id="shop" ${shopChoices.length < 2 ? "disabled" : ""}>${shopChoices.map((b) => `<option value="${b.id}" ${b.id === sellBranch ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>` : ""}
       <div class="w2"><label>ลูกค้า [F4]</label><div class="row" style="gap:4px"><input id="cust" readonly style="flex:1"><button id="custBtn" class="auto">เลือก</button><button id="custClr" class="auto" title="ลูกค้าเงินสด">×</button></div></div>
       <label>ภาษี<select id="hasvat"><option value="yes">มี VAT</option><option value="no">ไม่มี VAT</option></select></label>
       <label>คิด VAT แบบ<select id="vatkind"><option value="exclude">แยกนอก (บวก VAT เพิ่ม)</option><option value="include">รวมใน (ราคารวม VAT แล้ว)</option></select></label>
