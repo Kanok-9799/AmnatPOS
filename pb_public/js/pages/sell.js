@@ -104,6 +104,12 @@ export async function render(app) {
   const workId = (await workBranch())?.id || "";
   let sellBranch = (editing && editing.branch) || workId;
   if (!editing) s.branch = sellBranch;
+  // Company (บริษัท) like SabuySoft: the company name, not the branch name. A branch with its own company
+  // (another legal entity) shows that; "( สำนักงานใหญ่ )" style suffixes are left off as in SabuySoft.
+  const companyOf = (id) => {
+    const own = (blist.find((b) => b.id === id)?.company_name || "").replace(/\s*\([^()]*\)\s*$/, "").trim();
+    return own || settings.company_name || "";
+  };
 
   // SabuySoft layout: tabs Detail 1/2/3, pink header, yellow Auto Input, colored grid, buttons, black total + summary panel
   const showCost = auth.isManager; // ราคาซื้อล่าสุด column: managers only
@@ -125,7 +131,7 @@ export async function render(app) {
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
           <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
         <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
-        <div class="c-shop">${blist.length > 1 ? `<label>Company (บริษัท)</label><input id="shop" disabled value="${esc(blist.find((b) => b.id === sellBranch)?.name || "")}" title="เปลี่ยนสาขาได้ที่เมนู File > เปลี่ยนสาขา">` : ""}</div>
+        <div class="c-shop"><label>Company (บริษัท)</label><select id="shop" title="เปลี่ยนสาขาได้ที่เมนู File > เปลี่ยนสาขา"><option>${esc(companyOf(sellBranch))}</option></select></div>
         <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
         <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
         <div class="c-cr"><label>Credit (วัน)</label><input id="credit" type="number" min="0" class="n" value="${s.credit_days}"></div>
