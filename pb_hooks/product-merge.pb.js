@@ -162,7 +162,8 @@ routerAdd(
   $apis.requireAuth("users")
 );
 
-// Delete junk products for good (AmnatPOS): only products already cancelled, whose name is exactly the one given,
+// Delete junk products for good (AmnatPOS): only products already cancelled, whose name is exactly the one given
+// (or every cancelled product with all: true),
 // and that have no history at all (no bill, purchase, stock move, lot, loan, removed line, stock left, merged record).
 // Their own units, extra barcodes, stock alerts and empty stock rows go with them. dry: true only counts.
 // The database is backed up first. Admins only.
@@ -175,7 +176,8 @@ routerAdd(
     if (e.auth?.getString("role") !== "admin") throw new ForbiddenError("ลบสินค้าถาวรได้เฉพาะผู้ดูแลระบบ (admin)");
     const body = e.requestInfo().body || {};
     const name = String(body.name || "").trim();
-    if (!name) throw new BadRequestError("ใส่ชื่อสินค้าที่จะลบ");
+    const all = body.all === true;
+    if (!name && !all) throw new BadRequestError("ใส่ชื่อสินค้าที่จะลบ");
     const OWN = new Set(["product_units", "join_barcodes", "product_alerts", "branch_stock"]);
     const pCol = $app.findCollectionByNameOrId("products");
     const refs = [];
@@ -183,7 +185,8 @@ routerAdd(
       for (const f of c.fields) if (f.type() === "relation" && f.collectionId === pCol.id && !OWN.has(c.name)) refs.push([c.name, f.name]);
     }
     const rows = arrayOf(new DynamicModel({ id: "" }));
-    $app.db().newQuery("SELECT id FROM products WHERE active = FALSE AND lower(trim(name)) = lower({:n})").bind({ n: name }).all(rows);
+    if (all) $app.db().newQuery("SELECT id FROM products WHERE active = FALSE").all(rows);
+    else $app.db().newQuery("SELECT id FROM products WHERE active = FALSE AND lower(trim(name)) = lower({:n})").bind({ n: name }).all(rows);
     const count = (sql, id) => {
       const r = new DynamicModel({ n: 0 });
       $app.db().newQuery(sql).bind({ id }).one(r);

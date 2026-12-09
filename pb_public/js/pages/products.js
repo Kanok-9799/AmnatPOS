@@ -438,18 +438,21 @@ export async function render(app) {
   $("#f_name").focus();
   // delete junk products for good: cancelled, exactly this name, no history (the server checks and backs up first)
   async function purge() {
-    const name = await dialog({
+    const pick = await dialog({
       title: "ลบสินค้าขยะถาวร",
-      body: `<label>ชื่อสินค้า (ต้องตรงทั้งชื่อ)<input id="pname" value="c" required autofocus></label>
+      body: `<label class="chk"><input type="checkbox" id="pall" checked> สินค้าที่ยกเลิกแล้วทั้งหมด (ทุกชื่อ)</label>
+        <label>หรือเฉพาะชื่อสินค้า (ต้องตรงทั้งชื่อ)<input id="pname" value="" disabled></label>
         <p class="mut">ลบเฉพาะสินค้าที่ <b>ยกเลิกแล้ว</b> ชื่อตรงกันทุกตัวอักษร และ <b>ไม่มีประวัติเลย</b> (ไม่มีบิลขาย ซื้อ ความเคลื่อนไหวสต็อก หรือสต็อกคงเหลือ) ตัวที่มีประวัติจะถูกข้ามไว้ · โปรแกรมสำรองฐานข้อมูลก่อนลบทุกครั้ง</p>`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "ตรวจดูก่อน", cls: "p", submit: true }],
-      onSubmit: (dlg) => $("#pname", dlg).value.trim(),
+      onOpen: (dlg) => $("#pall", dlg).addEventListener("change", (e) => { $("#pname", dlg).disabled = e.target.checked; if (!e.target.checked) $("#pname", dlg).focus(); }),
+      onSubmit: (dlg) => ($("#pall", dlg).checked ? { all: true } : $("#pname", dlg).value.trim() ? { name: $("#pname", dlg).value.trim() } : null),
     });
-    if (!name) return;
-    const pre = await api("/pos/products/purge", { method: "POST", body: { name, dry: true } });
-    if (!pre.deletable) return toast(pre.found ? `พบ ${pre.found} รายการ แต่ทุกตัวมีประวัติ จึงลบไม่ได้` : `ไม่พบสินค้าที่ยกเลิกแล้วชื่อ "${name}"`, "err");
-    if (!(await confirmBox(`ลบสินค้าชื่อ "${name}" ถาวร ${pre.deletable} รายการ?${pre.kept ? `\n(ข้ามตัวที่มีประวัติ ${pre.kept} รายการ)` : ""}\nลบแล้วเอาคืนได้จากไฟล์สำรองที่ทำก่อนลบเท่านั้น`, "ลบถาวร"))) return;
-    const r = await api("/pos/products/purge", { method: "POST", body: { name } });
+    if (!pick) return;
+    const what = pick.all ? "สินค้าที่ยกเลิกแล้ว" : `สินค้าชื่อ "${pick.name}"`;
+    const pre = await api("/pos/products/purge", { method: "POST", body: { ...pick, dry: true } });
+    if (!pre.deletable) return toast(pre.found ? `พบ ${pre.found} รายการ แต่ทุกตัวมีประวัติ จึงลบไม่ได้` : `ไม่พบ${what}ที่ยกเลิกแล้ว`, "err");
+    if (!(await confirmBox(`ลบ${what} ถาวร ${pre.deletable} รายการ?${pre.kept ? `\n(ข้ามตัวที่มีประวัติ ${pre.kept} รายการ)` : ""}\nลบแล้วเอาคืนได้จากไฟล์สำรองที่ทำก่อนลบเท่านั้น`, "ลบถาวร"))) return;
+    const r = await api("/pos/products/purge", { method: "POST", body: pick });
     toast(`ลบแล้ว ${r.deleted} รายการ${r.kept ? ` · ข้ามตัวที่มีประวัติ ${r.kept}` : ""}`);
     if (items.length) await search();
   }
