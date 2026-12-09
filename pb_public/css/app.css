@@ -515,3 +515,11 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .alform .alload select { padding: 2px 4px; font-size: 14px; max-width: 220px; }
 .alform .alclose { background: #ff4433; color: #fff; border-color: #b2190c !important; min-width: 120px; }
 .alform .sp { flex: 1; }
+
+/* Help > Edit History */
+.ssp.history { grid-template-rows: auto auto 1fr auto; }
+.history .grid td.det { max-width: 560px; overflow: hidden; text-overflow: ellipsis; color: #333; }
+.history .act { padding: 0 6px; border-radius: 3px; }
+.history .act.g { background: #d8f5d0; } .history .act.b { background: #dbe7fb; } .history .act.r { background: #fbd9d4; } .history .act.v { background: #ece0fb; }
+.hdet .note { background: #f6f6f6; padding: 6px 8px; white-space: pre-wrap; }
+.hdet td.old { color: #a33; } .hdet td.new { color: #176c17; }

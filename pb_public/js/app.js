@@ -190,6 +190,8 @@ const MENU = [
     S("Online Video Help (วิดีโอแนะนำการใช้งานออนไลน์)", 3),
     "-",
     S("Update Detail", 3),
+    { t: "ประวัติการแก้ไขข้อมูล (ใคร แก้อะไร เมื่อไร)", h: "#/history", p: "ViewEditHistory", x: true },
+    "-",
     { t: "About AmnatPOS", act: "about" },
   ] },
 ];
@@ -226,6 +228,7 @@ const ROUTES = {
   "/report-stock": () => import("./pages/reports.js").then((m) => ({ render: m.renderStock })),
   "/report-reorder": () => import("./pages/reports.js").then((m) => ({ render: m.renderReorder })),
   "/report-removed": () => import("./pages/reports.js").then((m) => ({ render: m.renderRemoved })),
+  "/history": () => import("./pages/history.js"),
   "/report-logins": () => import("./pages/reports.js").then((m) => ({ render: m.renderLogins })),
 };
 

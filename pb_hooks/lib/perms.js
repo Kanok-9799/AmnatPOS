@@ -321,6 +321,7 @@ const GROUPS = [
     [293, "StockLoanSettle", "Can Settle Loan", "สามารถ ปิดยอดใบยืมส่วนที่ไม่คืนได้", "m", "x"],
     [294, "CrossShopSell", "Can Sell In Name Of VAT Shop", "สามารถ ส่งออเดอร์ข้ามร้าน (ขายในนามร้านที่จด VAT) ได้", "m", "x"],
     [295, "DeliveryNote", "Can Use Menu Delivery Note", "สามารถใช้งาน เมนูใบส่งของได้", "c", "x"],
+    [296, "ViewEditHistory", "Can View Edit History", "สามารถ ดูประวัติการแก้ไขข้อมูล (เมนู Help) ได้", "a", "x"],
   ]],
 ];
 
