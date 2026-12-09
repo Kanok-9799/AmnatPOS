@@ -204,52 +204,89 @@ export async function renderList(app) {
   const bsel = await branchSelect("Branch Name (ชื่อสาขา)", "b", undefined, { withAll: "ViewOtherBranchProduce", any: "ViewOtherBranchProduce", attrs: 'id="br"' });
   const today = ymd();
   let selId = new URLSearchParams(location.hash.split("?")[1] || "").get("id") || "";
+  const c = auth.can("CanViewCost");
   app.innerHTML = `<div class="bview prodv ss">
-    <div class="vpane"><label>Doc No.<input id="f_doc"></label><label>ชื่อสินค้า<input id="f_prod"></label><label>Start Date (ตั้งแต่วันที่)<input type="date" id="from" value="${today}"></label><label>End Date (ถึงวันที่)<input type="date" id="to" value="${today}"></label>${bsel}
-      <label>Status<select id="f_st"><option value="active">ดูเฉพาะที่ใช้อยู่</option><option value="void">ยกเลิก</option><option value="">ทั้งหมด</option></select></label></div>
+    <div class="vtop">
+      <div class="vfilter">
+        <div class="vtabs"><button type="button" data-t="doc" class="on">Produce</button><button type="button" data-t="fin">Finish Product (สินค้าสำเร็จรูป)</button><button type="button" data-t="raw">Raw Material (วัตถุดิบ)</button><button type="button" data-t="br">Branch (สาขา)</button></div>
+        <div class="vpane" data-p="doc"><label>Produce ID<input id="f_id" class="n" type="number" min="0"></label><label>Doc No.(เลขที่เอกสาร)<input id="f_doc"></label><label>Comment<input id="f_cm"></label>
+          <label>Status<select id="f_st"><option value="active">ดูเฉพาะที่ใช้อยู่</option><option value="void">ดูเฉพาะที่ยกเลิก</option><option value="">ทั้งหมด</option></select></label></div>
+        <div class="vpane" data-p="fin" hidden><label class="grow">ชื่อสินค้าสำเร็จรูป / รหัส / Barcode<input id="f_fin"></label></div>
+        <div class="vpane" data-p="raw" hidden><label class="grow">ชื่อวัตถุดิบ / รหัส / Barcode<input id="f_raw"></label></div>
+        <div class="vpane" data-p="br" hidden>${bsel}</div>
+      </div>
+      <div class="vdate"><label>Start Date <select id="f_df"><option value="date">Doc Date</option><option value="created">Create Time</option><option value="updated">Update Time</option></select><input type="date" id="from" value="${today}"></label><label>End Date (ถึงวันที่)<input type="date" id="to" value="${today}"></label></div>
+    </div>
     <div class="vcap"><span>Produce (รายการผลิตสินค้า)</span><span id="cnt">0 รายการ</span></div>
     <div class="vgrid" id="grid"></div>
-    <div class="vbtns"><button type="button" id="b_new" class="ic"><i class="g">+</i> Produce (ผลิตสินค้า)</button><button type="button" id="b_edit" class="ic"><i>✎</i> Edit (แก้ไข)</button><button type="button" id="b_del" class="ic"><i class="r">✕</i> Delete (ยกเลิก)</button><button type="button" id="b_print" class="gbtn">🖶 Print (พิมพ์)</button><span class="sp"></span><button type="button" id="b_search" class="ic">🔍 Search (ค้นหา)</button></div>
-    <div class="vcap"><span>Finish Product / Raw Material</span><span id="icnt"></span></div>
-    <div class="vgrid lo" id="items"></div>
+    <div class="vbtns"><button type="button" id="b_new" class="ic"><i class="g">+</i> Produce (ผลิตสินค้า)</button><button type="button" id="b_edit" class="ic"><i>✎</i> Edit (แก้ไข)</button><button type="button" id="b_del" class="ic"><i class="r">✕</i> Delete</button><button type="button" id="b_print" class="gbtn">🖶 Print (พิมพ์)</button><button type="button" class="bbtn" disabled title="ยังไม่เปิดใช้">🖶 Print Barcode</button><span class="sp"></span><button type="button" id="b_search" class="ic">🔍 Search (ค้นหา)</button></div>
+    <div class="vcap"><span>Finish Product (สินค้าสำเร็จรูป)</span><span id="fcnt">0 รายการ</span></div>
+    <div class="vgrid" id="fin"></div>
+    <div class="vcap"><span>Raw Material (วัตถุดิบ) <b id="rawof"></b></span><span id="rcnt">0 รายการ</span></div>
+    <div class="vgrid" id="raw"></div>
     <div class="vclose"><button type="button" id="b_close" class="closebtn">⏻ Close</button></div>
   </div>`;
+  app.querySelectorAll(".vtabs button[data-t]").forEach((b) => b.addEventListener("click", () => {
+    app.querySelectorAll(".vtabs button[data-t]").forEach((x) => x.classList.toggle("on", x === b));
+    app.querySelectorAll(".vpane[data-p]").forEach((p) => (p.hidden = p.dataset.p !== b.dataset.t));
+  }));
   if (selId) {
     const p = await col("produces").get(selId).catch(() => null);
-    if (p) $("#from").value = localDay(p.date) < $("#from").value ? localDay(p.date) : $("#from").value;
+    if (p && localDay(p.date) < $("#from").value) $("#from").value = localDay(p.date);
   }
   let rows = [];
   let page = 1;
+  const like = (field, v) => v.split(/\s+/).filter(Boolean).slice(0, 4).map((w) => `(${field}.name ?~ ${q(w)} || ${field}.code ?~ ${q(w)} || ${field}.barcode ?~ ${q(w)})`).join(" && ");
   async function load() {
-    const parts = [`date >= ${q(new Date($("#from").value + "T00:00:00").toISOString().replace("T", " "))}`, `date < ${q(new Date(new Date($("#to").value + "T00:00:00").getTime() + 86400000).toISOString().replace("T", " "))}`];
-    if ($("#f_st").value) parts.push(`status = ${q($("#f_st").value)}`);
-    else parts.push(`status != "replaced"`);
+    const df = $("#f_df").value;
+    const parts = [`${df} >= ${q(new Date($("#from").value + "T00:00:00").toISOString().replace("T", " "))}`, `${df} < ${q(new Date(new Date($("#to").value + "T00:00:00").getTime() + 86400000).toISOString().replace("T", " "))}`];
+    parts.push($("#f_st").value ? `status = ${q($("#f_st").value)}` : `status != "replaced"`);
+    if (Number($("#f_id").value) > 0) parts.push(`legacy_id = ${Number($("#f_id").value)}`);
     if ($("#f_doc").value.trim()) parts.push(`doc_no ~ ${q($("#f_doc").value.trim())}`);
-    if ($("#f_prod").value.trim()) parts.push(`produce_items_via_produce.name ?~ ${q($("#f_prod").value.trim())}`);
+    if ($("#f_cm").value.trim()) parts.push(`comment ~ ${q($("#f_cm").value.trim())}`);
+    if ($("#f_fin").value.trim()) parts.push(like("produce_items_via_produce.product", $("#f_fin").value.trim()));
+    if ($("#f_raw").value.trim()) parts.push(like("produce_materials_via_produce.material", $("#f_raw").value.trim()));
     if ($("#br").value) parts.push(`branch = ${q($("#br").value)}`);
-    const r = await col("produces").list({ filter: parts.join(" && "), sort: "-date", page, perPage: 100, expand: "user" });
+    const r = await col("produces").list({ filter: parts.join(" && "), sort: "-date", page, perPage: 100, expand: "user,created_by" });
     rows = r.items;
     $("#cnt").textContent = `${r.totalItems} รายการ`;
-    $("#grid").innerHTML = table(["Branch (สาขา)", "ID", "Doc No.", "Edit Count", "Document Date", "#ต้นทุนรวม", "Comment (หมายเหตุ)", "ผู้บันทึก", "Status"],
-      rows.map((p) => `<tr data-id="${p.id}" class="click ${p.id === selId ? "sel" : ""} ${p.status === "void" ? "void" : ""}"><td>${esc(branchName(blist, p.branch))}</td><td class="n">${p.legacy_id || ""}</td><td>${esc(p.doc_no)}</td><td class="n">${p.edit_count || 0}</td><td>${thDate(p.date, false)}</td><td class="n">${fm(p.cost_total)}</td><td>${esc(p.comment)}</td><td>${esc(p.expand?.user?.name || "")}</td><td>${p.status === "void" ? '<span class="tag void">ยกเลิก</span>' : ""}</td></tr>`),
+    $("#grid").innerHTML = table(["Branch Name", "ID", "Doc No.", "Doc Date (วันที่เอกสาร)", ...(c ? ["#ทุนก่อน VAT", "#ทุนรวม VAT"] : []), "Comment (หมายเหตุ)", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
+      rows.map((p) => {
+        const edited = p.edit_count > 0 || p.status === "void";
+        return `<tr data-id="${p.id}" class="click ${p.id === selId ? "sel" : ""} ${p.status === "void" ? "void" : ""}"><td>${esc(branchName(blist, p.branch))}</td><td class="n">${p.legacy_id || ""}</td><td>${esc(p.doc_no)}</td><td>${thDate(p.date)}</td>${c ? `<td class="n">${fm(p.cost_total)}</td><td class="n">${fm(p.cost_total)}</td>` : ""}<td>${esc(p.comment)}</td><td>${p.status === "void" ? '<span class="tag void">ยกเลิก</span>' : "ใช้งาน"}</td>
+          <td>${esc((p.expand?.created_by || p.expand?.user)?.name || "")}</td><td>${thDate(p.first_at || p.created)}</td><td>${edited ? esc(p.expand?.user?.name || "") : ""}</td><td>${edited ? thDate(p.updated) : ""}</td></tr>`;
+      }),
       "ไม่พบรายการผลิตในช่วงนี้");
     $("#grid").appendChild(pager(r.page, r.totalPages, (n) => { page = n; return load(); }));
     if (!rows.some((p) => p.id === selId)) selId = rows[0]?.id || "";
     pick(selId);
   }
+  let items = [], mats = [];
+  function paintRaw(line) {
+    const list = line ? mats.filter((m) => m.line === line) : mats;
+    $("#rawof").textContent = line ? `: ${items.find((i) => i.line === line)?.name || ""}` : "";
+    $("#rcnt").textContent = `${list.length} รายการ`;
+    $("#raw").innerHTML = table(["ลำดับ", "#ID สินค้า", "รหัสสินค้า", "Barcode หลัก", "ชื่อสินค้า", "#จำนวน", "หน่วย", ...(c ? ["#ทุนรวม"] : [])],
+      list.map((m, k) => `<tr><td class="n">${k + 1}</td><td class="n">${m.expand?.material?.legacy_pn || ""}</td><td>${esc(m.expand?.material?.code || "")}</td><td>${esc(m.expand?.material?.barcode || "")}</td><td>${esc(m.name)}</td><td class="n">${fq(m.qty)}</td><td>${esc(m.expand?.material?.unit || "")}</td>${c ? `<td class="n">${fm(m.cost)}</td>` : ""}</tr>`), "");
+  }
   async function pick(id) {
     selId = id;
     document.querySelectorAll("#grid tr[data-id]").forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === id));
-    if (!id) { $("#items").innerHTML = ""; return; }
-    const [items, mats] = await Promise.all([col("produce_items").all({ filter: `produce = ${q(id)}`, sort: "line", expand: "product" }), col("produce_materials").all({ filter: `produce = ${q(id)}`, sort: "line", expand: "material" })]);
-    const c = auth.can("CanViewCost");
-    $("#icnt").textContent = `${items.length} สินค้าสำเร็จรูป · ${mats.length} วัตถุดิบ`;
-    $("#items").innerHTML = table(["ลำดับ", "ประเภท", "รหัสสินค้า", "ชื่อสินค้า", "#จำนวน", "หน่วย", ...(c ? ["#ต้นทุน/หน่วยเล็ก", "#ต้นทุนรวม"] : [])],
-      items.flatMap((i) => [
-        `<tr class="grp"><td class="n">${i.line}</td><td>สินค้าสำเร็จรูป</td><td>${esc(i.expand?.product?.code || "")}</td><td><b>${esc(i.name)}</b></td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td>${c ? `<td class="n">${fm(i.unit_cost, 4)}</td><td class="n">${fm(i.cost)}</td>` : ""}</tr>`,
-        ...mats.filter((m) => m.line === i.line).map((m) => `<tr><td></td><td>วัตถุดิบ (${fq(m.per_unit)} ต่อ 1)</td><td>${esc(m.expand?.material?.code || "")}</td><td>${esc(m.name)}</td><td class="n">${fq(m.qty)}</td><td>${esc(m.expand?.material?.unit || "")}</td>${c ? `<td></td><td class="n">${fm(m.cost)}</td>` : ""}</tr>`),
-      ]), "ไม่มีรายการ");
+    if (!id) { items = []; mats = []; $("#fin").innerHTML = ""; $("#fcnt").textContent = "0 รายการ"; paintRaw(0); return; }
+    [items, mats] = await Promise.all([col("produce_items").all({ filter: `produce = ${q(id)}`, sort: "line", expand: "product" }), col("produce_materials").all({ filter: `produce = ${q(id)}`, sort: "line", expand: "material" })]);
+    if (selId !== id) return;
+    $("#fcnt").textContent = `${items.length} รายการ`;
+    $("#fin").innerHTML = table(["ลำดับ", "#ID สินค้า", "รหัสสินค้า", "Barcode หลัก", "ชื่อสินค้า", "#จำนวน", "หน่วย", ...(c ? ["#ทุนก่อน VAT", "#ทุนรวม VAT"] : [])],
+      items.map((i) => `<tr data-line="${i.line}" class="click"><td class="n">${i.line}</td><td class="n">${i.expand?.product?.legacy_pn || ""}</td><td>${esc(i.expand?.product?.code || "")}</td><td>${esc(i.expand?.product?.barcode || "")}</td><td>${esc(i.name)}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td>${c ? `<td class="n">${fm(i.cost)}</td><td class="n">${fm(i.cost)}</td>` : ""}</tr>`), "ไม่มีรายการ");
+    paintRaw(0);
   }
+  $("#fin").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-line]");
+    if (!tr) return;
+    const on = !tr.classList.contains("sel");
+    $("#fin").querySelectorAll("tr").forEach((x) => x.classList.toggle("sel", on && x === tr));
+    paintRaw(on ? +tr.dataset.line : 0);
+  });
   const cur = () => rows.find((p) => p.id === selId) || (toast("เลือกรายการก่อน", "err"), null);
   $("#grid").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) pick(tr.dataset.id); });
   $("#grid").addEventListener("dblclick", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) $("#b_edit").click(); });
@@ -275,10 +312,12 @@ export async function renderList(app) {
     const p = cur();
     if (!p) return;
     const st = await getSettings();
-    doPrint(`<div class="inv rep"><h2>${esc(st.company_name || "")}</h2><h3>ใบผลิตสินค้า ${esc(p.doc_no)} วันที่ ${thDate(p.date, false)}</h3>${$("#items").innerHTML}${p.comment ? `<p>หมายเหตุ: ${esc(p.comment)}</p>` : ""}</div>`);
+    doPrint(`<div class="inv rep"><h2>${esc(st.company_name || "")}</h2><h3>ใบผลิตสินค้า ${esc(p.doc_no)} วันที่ ${thDate(p.date, false)}</h3><h4>สินค้าสำเร็จรูป</h4>${$("#fin").innerHTML}<h4>วัตถุดิบ</h4>${(paintRaw(0), $("#raw").innerHTML)}${p.comment ? `<p>หมายเหตุ: ${esc(p.comment)}</p>` : ""}</div>`);
   });
   $("#b_search").addEventListener("click", () => { page = 1; load().catch((err) => toast(err.message, "err")); });
-  app.querySelector(".vpane").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); page = 1; load(); } });
+  app.querySelector(".vfilter").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); page = 1; load().catch((err) => toast(err.message, "err")); } });
+  $("#br").addEventListener("change", () => { page = 1; load(); });
+  $("#f_st").addEventListener("change", () => { page = 1; load(); });
   $("#b_close").addEventListener("click", () => (location.hash = "#/sell"));
   await load();
 }

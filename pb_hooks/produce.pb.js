@@ -33,7 +33,8 @@ routerAdd(
       }
       const docNo = old ? old.getString("doc_no") : pos.nextDocNo(tx, "produce", branch, when);
       const pr = new Record(tx.findCollectionByNameOrId("produces"));
-      pr.load({ branch, doc_no: docNo, date: when, user: e.auth.id, status: "active", edit_count: old ? old.getInt("edit_count") + 1 : 0, comment: String(body.comment || ""), legacy_id: old ? old.getInt("legacy_id") : 0 });
+      pr.load({ branch, doc_no: docNo, date: when, user: e.auth.id, status: "active", edit_count: old ? old.getInt("edit_count") + 1 : 0, comment: String(body.comment || ""), legacy_id: old ? old.getInt("legacy_id") : 0,
+        created_by: old ? old.getString("created_by") || old.getString("user") : e.auth.id, first_at: old ? old.getString("first_at") || old.getString("created") : new Date().toISOString() });
       tx.save(pr);
       const itemsCol = tx.findCollectionByNameOrId("produce_items");
       const matCol = tx.findCollectionByNameOrId("produce_materials");

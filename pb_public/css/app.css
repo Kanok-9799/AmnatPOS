@@ -695,8 +695,9 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .cns .csum .grand { grid-column: 1 / -1; color: #e00020; font-size: 32px; font-weight: 700; text-align: right; border: 1px solid #ccc; padding: 2px 8px; }
 .cns .btns { display: flex; gap: 6px; } .cns .btns button { flex: 1; }
 
-.bview.prodv { background: #f4e2b8; grid-template-rows: auto auto minmax(160px, 1fr) auto auto minmax(140px, 1fr) auto; }
-.bview.prodv .vpane { background: #fbefd2; border-color: #c9a96e; }
+.bview.prodv { background: #eee8aa; grid-template-rows: auto auto minmax(150px, 1.3fr) auto auto minmax(90px, .8fr) auto minmax(90px, .8fr) auto; }
+.bview.prodv .vpane { background: #dcc6dc; border-color: #b9a0b9; }
+.bview.prodv .vtabs button { background: #f4f0d0; border-color: #b9a0b9; } .bview.prodv .vtabs button.on { background: #dcc6dc; }
 .bview.cnv { background: #ffd1e6; }
 .bview.cnv .vpane { background: #ffe6f1; border-color: #d9a; }
 .bview .vpane.wrap { flex-wrap: wrap; }
@@ -704,3 +705,60 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .bview.cnv .gbar { background: #7df0c8; padding: 2px 6px; }
 .bview.cnv .gbox { border-color: #3c9; }
 .pdc .phead input.n { width: 100px; } .pdc .phead label:nth-child(2) input { width: 150px; }
+
+/* ---------- Inventory Count / Stock Adjustment / Stock Adjustment View like SabuySoft ---------- */
+.icount, .sadj { display: grid; gap: 4px; padding: 6px 8px; height: calc(100vh - 50px); font-size: 14px; }
+.icount input, .icount select, .sadj input, .sadj select { padding: 3px 6px; font-size: 14px; }
+.icount .n, .sadj .n, .adjv .n { text-align: right; font-variant-numeric: tabular-nums; } .icount .c, .sadj .c { text-align: center; }
+.icount .ic, .sadj .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; padding: 4px 12px; }
+.icount .ic i, .sadj .ic i { font-style: normal; font-weight: 900; color: #2a6ad0; } .icount .ic i.r, .sadj .ic i.r { color: #e0301e; } .icount .ic i.g, .sadj .ic i.g { color: #1a9a1a; }
+.icount .gbtn { background: #9ff09f; border: 1px solid #5c5; } .icount .pinkbtn, .sadj .pinkbtn { background: #f2a0e6; border: 1px solid #c6c; }
+.icount .obtn { background: #ffa500; border: 1px solid #c80; }
+.icount .closebtn, .sadj .closebtn { background: #ff6a55; border: 1px solid #b2190c; color: #fff; font-size: 16px; padding: 5px 30px; }
+.icount .yel, .sadj .yel { background: #ffff33; }
+.icount table, .sadj table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.icount th, .sadj th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; position: sticky; top: 0; border-right: 1px solid #d0d7e0; z-index: 1; }
+.icount td, .sadj td { padding: 2px 6px; white-space: nowrap; border-right: 1px solid #eee; }
+.icount tr.sel td, .sadj tr.sel td { background: #c9d3e0; }
+.icount td.neg, .adjv td.neg { color: #c00; font-weight: 700; } .icount td.pos { color: #070; font-weight: 700; }
+
+.icount { background: #eee8aa; grid-template-rows: auto auto minmax(200px, 1fr) auto auto; }
+.icount .ihead { display: flex; gap: 8px; align-items: end; }
+.icount .ihead label { display: flex; flex-direction: column; font-size: 13px; margin: 0; width: 290px; }
+.icount .itab span { display: inline-block; background: #fff8e0; border: 1px solid #c9b46e; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 3px 10px; }
+.icount .ibox { display: grid; grid-template-rows: auto 1fr; border: 1px solid #c9b46e; background: #fff8e0; padding: 4px 8px 8px; min-height: 0; margin-top: -4px; }
+.icount .icap { display: flex; justify-content: space-between; background: #ffd9a0; padding: 3px 6px; }
+.icount .vgrid { overflow: auto; background: #fff; border: 1px solid #a98; min-height: 0; }
+.icount .xbtn { border: 0; background: none; color: #c00; cursor: pointer; padding: 0 4px; }
+.icount .ibtns { display: flex; gap: 6px; align-items: center; } .icount .ibtns button { padding: 5px 14px; } .icount .ibtns .sp { flex: 1; }
+.icount .ibottom { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: end; }
+.icount .iin { display: grid; gap: 6px; }
+.icount .irow { display: flex; gap: 6px; align-items: end; }
+.icount .irow label { display: flex; flex-direction: column; font-size: 14px; margin: 0; }
+.icount .irow #code { width: 280px; height: 40px; font-size: 18px; }
+.icount .plus { background: #19e6f0; border: 1px solid #0aa; font-size: 26px; font-weight: 900; width: 54px; height: 40px; padding: 0; }
+.icount .bigq { width: 130px; height: 40px; font-size: 26px; text-align: right; color: #1a3ad0; }
+.icount .lbtn { background: #87ceeb; border: 1px solid #5aa; padding: 6px 14px; }
+.icount .itot { display: grid; grid-template-columns: auto 130px auto 130px; gap: 4px 10px; align-items: center; justify-self: end; font-size: 13px; }
+.icount .v, .sadj .v { background: #fff; border: 1px solid #ccc; text-align: right; padding: 2px 8px; color: #c00; font-variant-numeric: tabular-nums; }
+
+.sadj { background: #fde0b6; grid-template-rows: auto auto minmax(180px, 1fr) auto auto; }
+.sadj .ahead { display: flex; gap: 8px; align-items: end; }
+.sadj .ahead label { display: flex; flex-direction: column; font-size: 13px; margin: 0; }
+.sadj .ahead .grow { flex: 1; } .sadj .w-br { width: 280px; } .sadj .w-dt { width: 170px; } .sadj .w-id { width: 90px; } .sadj .w-doc { width: 140px; }
+.sadj .acap { display: flex; gap: 10px; align-items: center; }
+.sadj .acap .f2 { margin-left: 60px; } .sadj .acap #code { width: 240px; } .sadj .acap .sp { flex: 1; }
+.sadj .lines { overflow: auto; background: #fff; border: 1px solid #b98; min-height: 0; }
+.sadj td input[type=number] { padding: 1px 4px; text-align: right; } .sadj td select, .sadj td input { padding: 1px 4px; }
+.sadj td input.up { color: #070; font-weight: 700; } .sadj td input.down { color: #c00; font-weight: 700; }
+.sadj .abtns { display: grid; gap: 4px; } .sadj .abtns > div { display: flex; gap: 4px; } .sadj .abtns button { padding: 4px 12px; }
+.sadj .abottom { display: grid; grid-template-columns: 1fr 360px; gap: 4px 8px; }
+.sadj .anote { background: #fffbe0; border: 1px solid #c9a96e; padding: 4px 8px; font-size: 12px; }
+.sadj .atot { display: grid; grid-template-columns: 1fr 150px; gap: 4px 8px; align-items: center; font-size: 13px; align-content: start; }
+.sadj .atot .v { color: #070; } .sadj .atot .v.r { color: #c00; }
+.sadj .abanner { background: #f4a460; border: 1px solid #c87830; font: 700 clamp(18px, 2vw, 28px)/1.3 Arial, sans-serif; text-align: center; padding: 4px; }
+.sadj .afoot { display: flex; gap: 6px; } .sadj .afoot button { flex: 1; }
+.sadj .okbtn { background: #ffff66; border: 1px solid #c8c800; font-size: 15px; } .sadj .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; font-size: 15px; }
+
+.bview.adjv { background: #fde0b6; grid-template-rows: auto auto minmax(160px, 1.3fr) auto auto minmax(140px, 1fr) auto; }
+.bview.adjv .vpane { background: #fde0b6; border-color: #e0b080; }

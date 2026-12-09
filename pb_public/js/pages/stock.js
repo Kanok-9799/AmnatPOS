@@ -143,8 +143,14 @@ export async function render(app) {
         <label>หมายเหตุ<input id="an" placeholder="เช่น ของเสีย, นับสต็อกสิ้นเดือน"></label>`,
       buttons: [{ label: "ปิด", value: null }, { label: "บันทึก", value: "ok", cls: "p", submit: true }],
       async onSubmit(dlg) {
-        const r = await api("/pos/stock/adjust", { method: "POST", body: { product: p.id, branch: $("#ab", dlg).value, mode: $("#mode", dlg).value, qty: Number($("#aq", dlg).value), note: $("#an", dlg).value } });
-        toast(`${r.doc_no} ${branchName(list, r.branch)}: ${fq(r.before)} → ${fq(r.after)}`);
+        // saved as a Stock Adjustment document, so it shows in Stock Adjustment View and can be edited or cancelled there
+        const b = $("#ab", dlg).value;
+        const before = sb[b] || 0;
+        const qty = Number($("#aq", dlg).value) || 0;
+        const delta = Math.round(($("#mode", dlg).value === "set" ? qty - before : qty) * 10000) / 10000;
+        if (!delta) { toast("จำนวนเท่าเดิม ไม่ต้องปรับ"); return "ok"; }
+        const r = await api("/pos/stock-adjust", { method: "POST", body: { branch: b, comment: $("#an", dlg).value, force: $("#mode", dlg).value === "set", lines: [{ product: p.id, unit: p.unit, delta, comment: $("#an", dlg).value }] } });
+        toast(`${r.doc_no} ${branchName(list, b)}: ${fq(before)} → ${fq(before + delta)}`);
         return "ok";
       },
     });
