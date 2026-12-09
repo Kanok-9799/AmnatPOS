@@ -663,6 +663,9 @@ export async function renderList(app) {
         <tr><td>วิธีชำระเงิน</td><td>${p.paid ? esc(label(PAY_BUY, p.pay_method) || "") : ""}</td></tr><tr><td>วันที่จ่าย</td><td>${p.pay_date ? thDate(p.pay_date, false) : ""}</td></tr>
         <tr><td>หมายเหตุการจ่าย</td><td>${esc(p.pay_note || "")}</td></tr><tr><td>Credit (วัน)</td><td>${p.credit_days || 0}</td></tr><tr><td>ครบกำหนด</td><td>${p.due_date ? thDate(p.due_date, false) : ""}</td></tr>
         <tr><td>Approve</td><td>${p.approved ? `✔ ${esc(p.approved_by || "")}` : ""}</td></tr></table>`;
+      const uses = await col("supplier_cn_uses").all({ filter: `purchase = ${q(id)} && void = false`, expand: "cn" }).catch(() => []);
+      if (selId !== id || !uses.length) return;
+      $("#items").insertAdjacentHTML("beforeend", `<p><b>หักจากใบลดหนี้ (Credit Use)</b></p>` + table(["เลขที่ใบลดหนี้", "วันที่", "#จำนวนที่หัก"], uses.map((u) => `<tr><td>${esc(u.expand?.cn?.doc_no || "")}</td><td>${thDate(u.created, false)}</td><td class="n">${fm(u.amount)}</td></tr>`), ""));
       return;
     }
     const items = await col("purchase_items").all({ filter: `purchase = ${q(id)}`, sort: "line", expand: "product" });
@@ -728,15 +731,29 @@ export async function renderList(app) {
     const p = cur();
     if (!p) return;
     if (p.paid) return toast("บิลนี้จ่ายแล้ว", "err");
+    // Credit notes of this supplier kept to deduct, with money still left to use
+    const cns = p.supplier ? (await col("supplier_cns").all({ filter: `supplier = ${q(p.supplier)} && status = "active" && return_type = "deduct"`, sort: "date" })).filter((c) => r2(c.total - (c.used_amt || 0)) > 0) : [];
+    const cnBox = cns.length ? `<p><b>Credit Use (ใช้ใบลดหนี้หักหนี้)</b></p>${table(["เลขที่", "วันที่", "#ยอดใบลดหนี้", "#เหลือหักได้", "#หักบิลนี้"], cns.map((c, i) => `<tr><td>${esc(c.doc_no)}</td><td>${thDate(c.date, false)}</td><td class="n">${fm(c.total)}</td><td class="n">${fm(r2(c.total - (c.used_amt || 0)))}</td><td class="n"><input type="number" step="any" min="0" data-cn="${i}" value="0" style="width:110px"></td></tr>`), "")}
+        <p>ยอดหักจากใบลดหนี้ <b id="cnUsed">0.00</b> · ต้องจ่ายจริง <b id="cnNet">${fm(p.total)}</b></p>` : "";
     const ok = await dialog({
       title: `Pay (ชำระเงิน) ${p.doc_no}`,
-      body: `<p>ยอดที่ต้องจ่าย <b>${fm(p.total)}</b> บาท ให้ ${esc(p.expand?.supplier?.name || "")}</p>
+      wide: cns.length > 0,
+      onOpen(dlg) {
+        dlg.addEventListener("input", (ev) => {
+          if (!ev.target.dataset.cn) return;
+          const used = r2([...dlg.querySelectorAll("[data-cn]")].reduce((a, x) => a + (Number(x.value) || 0), 0));
+          $("#cnUsed", dlg).textContent = fm(used);
+          $("#cnNet", dlg).textContent = fm(r2(p.total - used));
+        });
+      },
+      body: `<p>ยอดที่ต้องจ่าย <b>${fm(p.total)}</b> บาท ให้ ${esc(p.expand?.supplier?.name || "")}</p>${cnBox}
         <label>วิธีชำระเงิน<select name="method">${PAY_BUY.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
         <label>วันที่จ่าย<input name="date" type="date" value="${ymd()}"></label><label>หมายเหตุ (เลขที่เช็ค / บัญชี)<input name="note"></label>`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึกการจ่าย", cls: "p", submit: true }],
       async onSubmit(dlg) {
         const d = $("[name=date]", dlg).value;
-        await api(`/pos/purchases/${p.id}/pay`, { method: "POST", body: { paid: true, method: $("[name=method]", dlg).value, date: d ? new Date(d + "T12:00:00").toISOString() : "", note: $("[name=note]", dlg).value } });
+        const cn_uses = [...dlg.querySelectorAll("[data-cn]")].map((x) => ({ cn: cns[x.dataset.cn].id, amount: Number(x.value) || 0 })).filter((u) => u.amount > 0);
+        await api(`/pos/purchases/${p.id}/pay`, { method: "POST", body: { paid: true, method: $("[name=method]", dlg).value, date: d ? new Date(d + "T12:00:00").toISOString() : "", note: $("[name=note]", dlg).value, cn_uses } });
         return true;
       },
     });

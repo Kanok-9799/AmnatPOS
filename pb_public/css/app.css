@@ -639,3 +639,68 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .sview .pgw .pager button { padding: 1px 8px; }
 .sview .gwrap { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
 .sview #pg .pager { margin: 2px 0 0; justify-content: flex-end; }
+
+/* ---------- Produce (ผลิตสินค้า) + Credit Note Supplier like SabuySoft ---------- */
+.pdc, .cns { display: grid; gap: 4px; padding: 6px 8px; height: calc(100vh - 50px); font-size: 14px; }
+.pdc input, .pdc select, .cns input, .cns select { padding: 3px 6px; font-size: 14px; }
+.pdc .n, .cns .n, .cnv .n, .prodv .n { text-align: right; font-variant-numeric: tabular-nums; }
+.pdc .c, .cns .c { text-align: center; }
+.pdc .okbtn, .cns .okbtn { background: #ffff66; border: 1px solid #c8c800; font-size: 15px; padding: 5px 18px; }
+.pdc .cancelbtn, .cns .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; font-size: 15px; padding: 5px 24px; }
+.pdc .ic, .cns .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; padding: 4px 12px; }
+.pdc .ic i, .cns .ic i { font-style: normal; font-weight: 900; color: #2a6ad0; } .pdc .ic i.r, .cns .ic i.r { color: #e0301e; } .pdc .ic i.g, .cns .ic i.g, .bview .ic i.g { color: #1a9a1a; }
+.pdc table, .cns table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.pdc th, .cns th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; position: sticky; top: 0; border-right: 1px solid #d0d7e0; z-index: 1; }
+.pdc td, .cns td { padding: 2px 6px; white-space: nowrap; border-right: 1px solid #eee; }
+.pdc tr.sel td, .cns tr.sel td { background: #c9d3e0; }
+.pdc td input[type=number], .cns td input[type=number] { padding: 1px 4px; text-align: right; }
+.pdc td select, .cns td select { padding: 1px 4px; }
+
+.pdc { background: #f4e2b8; grid-template-rows: auto auto minmax(150px, 1fr) auto auto minmax(150px, 1fr) auto; }
+.pdc .phead { display: flex; gap: 8px; align-items: end; background: #fbefd2; border: 1px solid #c9a96e; padding: 6px 8px; }
+.pdc .phead label { display: flex; flex-direction: column; font-size: 13px; margin: 0; }
+.pdc .phead label.grow { flex: 1; }
+.pdc .phead input.n { width: 90px; }
+.pdc .vcap { display: flex; justify-content: space-between; align-items: center; }
+.pdc .vgrid { overflow: auto; background: #fff; border: 1px solid #a98; min-height: 0; }
+.pdc .vbtns { display: flex; gap: 4px; align-items: center; }
+.pdc .vbtns .sp { flex: 1; }
+
+.cns { background: #ffd1e6; grid-template-rows: auto auto minmax(160px, 1fr) auto auto; }
+.cns .bhead { display: grid; gap: 4px; }
+.cns .hrow { display: flex; gap: 8px; align-items: end; }
+.cns .hrow .f label { display: block; font-size: 13px; white-space: nowrap; margin: 0; }
+.cns .hrow .f label.r { text-align: right; }
+.cns .hrow .f input, .cns .hrow .f select { width: 100%; }
+.cns .hrow .sp { flex: 1; }
+.cns .supbtn { background: #ffff33; border: 1px solid #b3a900; font-weight: 700; padding: 3px 10px; }
+.cns .w-sup { width: 330px; } .cns .w-bill { width: 190px; } .cns .w-dt { width: 160px; } .cns .w-ct { width: 190px; } .cns .w-cm { flex: 1; } .cns .w-id { width: 100px; }
+.cns .w-rt { width: 230px; } .cns .w-bd { width: 160px; } .cns .w-bi { width: 170px; } .cns .w-bdt { width: 170px; } .cns .w-tax { width: 130px; } .cns .w-vt { width: 220px; }
+.cns .pick { display: flex; } .cns .pick input { flex: 1; min-width: 0; } .cns .pick button { padding: 0 8px; }
+.cns .vcap { display: flex; justify-content: space-between; align-items: center; }
+.cns .lines { overflow: auto; background: #fff; border: 1px solid #b89; min-height: 0; }
+.cns .lines td.amt { font-weight: 700; }
+.cns .cbtns { display: flex; gap: 4px; }
+.cns .cbtns .sp { flex: 1; }
+.cns .rbtn { background: #b3dcff; border: 1px solid #6ab; padding: 4px 14px; }
+.cns .cbottom { display: grid; grid-template-columns: 1fr 420px; gap: 8px; min-height: 250px; }
+.cns .cleft { display: grid; grid-template-rows: auto 1fr auto; gap: 4px; }
+.cns .hist { display: grid; grid-template-columns: auto 150px auto 150px; gap: 4px 10px; align-items: center; background: #fff3f8; border: 1px solid #d9a; padding: 4px 8px; font-size: 13px; }
+.cns .v { background: #fff; border: 1px solid #ccc; text-align: right; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+.cns .banner { display: flex; align-items: center; justify-content: center; background: #a8f0a8; border: 1px solid #6c6; font: 700 clamp(26px, 3.2vw, 52px)/1.1 Arial, sans-serif; text-align: center; padding: 6px; }
+.cns .note { background: #111; color: #ffd700; padding: 5px 10px; font-size: 13px; }
+.cns .cright { display: grid; grid-template-rows: 1fr auto; gap: 6px; }
+.cns .csum { display: grid; grid-template-columns: 1fr 160px; gap: 3px 8px; align-items: center; background: #fff; border: 1px solid #c9a; padding: 6px 8px; }
+.cns .csum .pct { width: 60px; display: inline-block; }
+.cns .csum .grand { grid-column: 1 / -1; color: #e00020; font-size: 32px; font-weight: 700; text-align: right; border: 1px solid #ccc; padding: 2px 8px; }
+.cns .btns { display: flex; gap: 6px; } .cns .btns button { flex: 1; }
+
+.bview.prodv { background: #f4e2b8; grid-template-rows: auto auto minmax(160px, 1fr) auto auto minmax(140px, 1fr) auto; }
+.bview.prodv .vpane { background: #fbefd2; border-color: #c9a96e; }
+.bview.cnv { background: #ffd1e6; }
+.bview.cnv .vpane { background: #ffe6f1; border-color: #d9a; }
+.bview .vpane.wrap { flex-wrap: wrap; }
+.bview .vpane.wrap .br { flex-basis: 100%; height: 0; }
+.bview.cnv .gbar { background: #7df0c8; padding: 2px 6px; }
+.bview.cnv .gbox { border-color: #3c9; }
+.pdc .phead input.n { width: 100px; } .pdc .phead label:nth-child(2) input { width: 150px; }

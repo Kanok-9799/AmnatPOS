@@ -68,9 +68,29 @@ routerAdd(
     const pos = require(`${__hooks}/lib/pos.js`);
     pos.need(e.auth, "PayMoneyForBuy", "ไม่มีสิทธิ์จ่ายเงินค่าสินค้า (Pay Money For Buy)");
     const body = e.requestInfo().body || {};
-    const pu = $app.findRecordById("purchases", e.request.pathValue("id"));
+    $app.runInTransaction((tx) => {
+    const pu = tx.findRecordById("purchases", e.request.pathValue("id"));
     if (pu.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกแล้ว");
+    // Credit Use: credit notes of this supplier (kept to deduct) pay part of the bill
+    const usesCol = tx.findCollectionByNameOrId("supplier_cn_uses");
     if (body.paid) {
+      let used = 0;
+      for (const u of Array.isArray(body.cn_uses) ? body.cn_uses : []) {
+        const amt = pos.r2(pos.num(u.amount));
+        if (amt <= 0) continue;
+        const cn = tx.findRecordById("supplier_cns", u.cn);
+        if (cn.getString("status") !== "active" || cn.getString("return_type") !== "deduct") throw new BadRequestError("ใบลดหนี้ " + cn.getString("doc_no") + " ใช้หักหนี้ไม่ได้");
+        if (cn.getString("supplier") !== pu.getString("supplier")) throw new BadRequestError("ใบลดหนี้ " + cn.getString("doc_no") + " เป็นของผู้จำหน่ายอื่น");
+        const left = pos.r2(cn.getFloat("total") - cn.getFloat("used_amt"));
+        if (amt > left + 0.005) throw new BadRequestError("ใบลดหนี้ " + cn.getString("doc_no") + " เหลือให้หักได้ " + left + " บาท");
+        cn.set("used_amt", pos.r2(cn.getFloat("used_amt") + amt));
+        tx.save(cn);
+        const r = new Record(usesCol);
+        r.load({ cn: cn.id, purchase: pu.id, amount: amt, user: e.auth.id, void: false });
+        tx.save(r);
+        used += amt;
+      }
+      if (used > pu.getFloat("total") + 0.005) throw new BadRequestError("ยอดหักจากใบลดหนี้เกินยอดบิล");
       const d = body.date ? new Date(body.date) : new Date();
       pu.set("paid", true);
       pu.set("paid_amt", pu.getFloat("total"));
@@ -78,13 +98,21 @@ routerAdd(
       pu.set("pay_date", (isNaN(d.getTime()) ? new Date() : d).toISOString());
       pu.set("pay_note", String(body.note || "").slice(0, 500));
     } else {
+      for (const u of tx.findRecordsByFilter("supplier_cn_uses", "purchase = {:p} && void = false", "", 0, 0, { p: pu.id })) {
+        const cn = tx.findRecordById("supplier_cns", u.getString("cn"));
+        cn.set("used_amt", Math.max(0, pos.r2(cn.getFloat("used_amt") - u.getFloat("amount"))));
+        tx.save(cn);
+        u.set("void", true);
+        tx.save(u);
+      }
       pu.set("paid", false);
       pu.set("paid_amt", 0);
       pu.set("pay_method", "");
       pu.set("pay_date", "");
       pu.set("pay_note", "");
     }
-    $app.save(pu);
+    tx.save(pu);
+    });
     return e.json(200, { ok: true });
   },
   $apis.requireAuth("users")
