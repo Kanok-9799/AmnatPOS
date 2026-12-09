@@ -14,9 +14,12 @@ export const paper = {
   set: (v) => localStorage.setItem(PAPER_KEY, v),
 };
 
-function doPrint(html) {
+async function doPrint(html) {
   const area = $("#print-area");
   area.innerHTML = html;
+  // wait for the logo (cached after the first time) so it is on the paper; never more than 1.5 s
+  const imgs = [...area.querySelectorAll("img")].filter((i) => !i.complete);
+  await Promise.race([Promise.all(imgs.map((i) => new Promise((ok) => { i.onload = i.onerror = ok; }))), new Promise((ok) => setTimeout(ok, 1500))]);
   setTimeout(() => {
     window.print();
     area.innerHTML = "";
@@ -44,6 +47,7 @@ function receiptHtml(sale, items, s) {
   const abb = sale.doc_type === "sale_abb";
   const cash = sale.doc_type === "sale_cash";
   return `<div class="rcpt ${w}">
+  <img class="plogo" src="/img/logo.png" alt="">
   <h1>${esc(s.company_name || "")}</h1>
   <div class="c">${esc(s.company_address || "")}</div>
   ${s.company_tax_id ? `<div class="c">เลขประจำตัวผู้เสียภาษี ${esc(s.company_tax_id)}</div>` : ""}
@@ -86,7 +90,7 @@ function invoiceHtml(sale, items, s) {
   const dated = quote ? (sale.due_date ? `ยืนราคาถึง ${thDate(sale.due_date, false)}<br>` : "") : sale.credit_days ? `เครดิต ${sale.credit_days} วัน ครบกำหนด ${thDate(sale.due_date, false)}<br>` : "";
   const signs = quote ? ["ผู้เสนอราคา", "ผู้อนุมัติ", "ลูกค้ายืนยันสั่งซื้อ"] : ["ผู้รับสินค้า", "ผู้ส่งสินค้า", "ผู้รับเงิน"];
   return `<div class="inv">
-  <div class="hdr"><div><h1>${esc(s.company_name || "")}</h1>${esc(s.company_address || "")}<br>
+  <div class="hdr"><img class="plogo" src="/img/logo.png" alt=""><div><h1>${esc(s.company_name || "")}</h1>${esc(s.company_address || "")}<br>
     ${s.company_tax_id ? `เลขประจำตัวผู้เสียภาษี ${esc(s.company_tax_id)} ${esc(s.company_rd_branch || "สำนักงานใหญ่")}<br>` : ""}${s.company_tel ? `โทร ${esc(s.company_tel)}` : ""}</div>
     <div style="text-align:right"><h1>${title}</h1>
     เลขที่ ${esc(sale.doc_no)}<br>วันที่ ${thDate(sale.date, false)}<br>${dated}${sale.po_no ? `PO ${esc(sale.po_no)}` : ""}</div></div>

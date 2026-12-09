@@ -425,3 +425,9 @@ th.desc::after { content: " ▼"; font-size: 10px; color: #c62828; }
 #busy .spin { width: 14px; height: 14px; border: 2px solid #f0b400; border-top-color: transparent; border-radius: 50%; animation: busyspin .8s linear infinite; }
 @keyframes busyspin { to { transform: rotate(360deg); } }
 html.busy, html.busy * { cursor: progress !important; }
+.titlebar .brand img { height: 16px; vertical-align: -3px; margin-right: 4px; }
+.login .login-logo { display: block; width: 260px; max-width: 100%; margin: 0 auto 6px; }
+.rcpt .plogo { display: block; width: 46mm; margin: 0 auto 2px; }
+.rcpt.w58 .plogo { width: 38mm; }
+.inv .hdr .plogo { height: 22mm; margin-right: -12px; }
+.inv .hdr > div:first-of-type { flex: 1; }
