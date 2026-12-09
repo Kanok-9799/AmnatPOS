@@ -41,7 +41,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 // Menu bar copied item for item from SabuySoft (File, Data, Buy, Stock, Sell, Money, Report, Windows, Help)
 // so staff find everything where it used to be and nothing is forgotten when screens are reworked later.
 // h: page; soon: phase it is planned for (opens a placeholder page); off: greyed out like in SabuySoft;
-// sub: flyout submenu; act: action; m: managers/admins only; x: AmnatPOS-only item (not in SabuySoft)
+// sub: flyout submenu; act: action; p: Access Level right needed (Data > Officer > Access Level); x: AmnatPOS-only item (not in SabuySoft)
 const S = (t, phase = 2, extra = {}) => ({ t, soon: phase, ...extra });
 const MENU = [
   { t: "File (ไฟล์)", items: [
@@ -50,26 +50,26 @@ const MENU = [
     { t: "LOG OFF", act: "logout" },
     { t: "เปลี่ยนสาขา", act: "branch", x: true, br: true },
     "-",
-    { t: "Backup Database (สำรอง ฐานข้อมูล)", h: "#/backup", m: true },
+    { t: "Backup Database (สำรอง ฐานข้อมูล)", h: "#/backup", p: "BackupDatabase" },
     "-",
     S("Export Data To Website (ส่งออกข้อมูลเพื่อนำไปเข้า เวปไซด์)", 0),
     "-",
-    { t: "Update Program (Update Program ให้เป็น Version ใหม่ล่าสุด)", h: "#/update", m: true },
+    { t: "Update Program (Update Program ให้เป็น Version ใหม่ล่าสุด)", h: "#/update", p: "UpdateProgram" },
     "-",
     S("Program Config (กำหนดค่าการใช้งานของโปรแกรม จะมีผลเฉพาะเครื่องนี้เท่านั้น)", 2),
     S("Manage Connections (จัดการการเชื่อมต่อ จะมีผลเฉพาะเครื่องนี้เท่านั้น)", 0),
     "-",
     { t: "Exit", act: "logout" },
   ] },
-  { t: "Data (ข้อมูล)", items: [
-    { t: "Product (สินค้า)", h: "#/products" },
+  { t: "Data (ข้อมูล)", p: "GroupData", items: [
+    { t: "Product (สินค้า)", h: "#/products", p: "Product" },
     { t: "Product Extended (ส่วนเพิ่มเติมของสินค้า)", sub: [
-      { t: "Product Group (กลุ่มสินค้า)", h: "#/groups" },
-      { t: "Brand (ยี่ห้อสินค้า)", h: "#/brands" },
-      { t: "Unit (หน่วย)", h: "#/units" },
-      { t: "Set Reorder Point (กำหนดจุดสั่งซื้อ / ตั้งเตือนสินค้าใกล้หมด)", h: "#/reorder" },
+      { t: "Product Group (กลุ่มสินค้า)", h: "#/groups", p: "ProductGroup" },
+      { t: "Brand (ยี่ห้อสินค้า)", h: "#/brands", p: "Brand" },
+      { t: "Unit (หน่วย)", h: "#/units", p: "Unit" },
+      { t: "Set Reorder Point (กำหนดจุดสั่งซื้อ / ตั้งเตือนสินค้าใกล้หมด)", h: "#/reorder", p: "ProductAlert" },
     ] },
-    { t: "Service (บริการ)", h: "#/services" },
+    { t: "Service (บริการ)", h: "#/services", p: "Service" },
     S("Embedded Barcode (ตั้งค่าบาร์โค้ดสำหรับเครื่องชั่งน้ำหนัก)", 3),
     { t: "Label Printing (พิมพ์ฉลาก)", sub: [] , soon: 2 },
     "-",
@@ -79,24 +79,24 @@ const MENU = [
     S("Coupon (คูปอง)", 3), // greyed out in SabuySoft; AmnatPOS will make it work later
     S("Set Customer Price (กำหนดราคา และ ส่วนลด ที่จะขายให้กับลูกค้าแต่ละราย)", 2),
     "-",
-    { t: "Supplier (เจ้าหนี้, ผู้จำหน่าย)", h: "#/suppliers", m: true },
-    { t: "Customer (ลูกหนี้, ลูกค้า)", h: "#/customers" },
+    { t: "Supplier (เจ้าหนี้, ผู้จำหน่าย)", h: "#/suppliers", p: "Supplier" },
+    { t: "Customer (ลูกหนี้, ลูกค้า)", h: "#/customers", p: "Customer" },
     { t: "Money System (ระบบเงิน)", sub: [], soon: 2 },
     S("Domestic Delivery (การขนส่งในประเทศ)", 3),
     "-",
-    { t: "Officer (พนักงาน)", h: "#/users", m: true },
+    { t: "Officer (พนักงาน)", h: "#/users", p: "Officer" },
     "-",
-    { t: "Branch (สาขา)", h: "#/branches", m: true },
-    { t: "Company (บริษัท)", h: "#/settings", m: true },
-    { t: "Autorun Bill Number (กำหนดวิธี สร้างเลขที่บิลแบบอัตโนมัติ)", h: "#/settings?s=docno", m: true },
+    { t: "Branch (สาขา)", h: "#/branches", p: "Branch" },
+    { t: "Company (บริษัท)", h: "#/settings", p: "Company" },
+    { t: "Autorun Bill Number (กำหนดวิธี สร้างเลขที่บิลแบบอัตโนมัติ)", h: "#/settings?s=docno", p: "AutorunBillNumber" },
     "-",
-    { t: "Change Password (เปลี่ยนรหัสผ่าน)", h: "#/password" },
+    { t: "Change Password (เปลี่ยนรหัสผ่าน)", h: "#/password", p: "ChangePassword" },
     "-",
-    { t: "Preferences (ตั้งค่าทั่วไป)", h: "#/settings?s=pref", m: true },
+    { t: "Preferences (ตั้งค่าทั่วไป)", h: "#/settings?s=pref", p: "Preferences" },
   ] },
-  { t: "Buy (ซื้อ)", m: true, items: [
-    { t: "Buy (ซื้อสินค้า)", h: "#/buy" },
-    { t: "Buy View (รายการซื้อสินค้า)", h: "#/purchases" },
+  { t: "Buy (ซื้อ)", p: "GroupBuy", items: [
+    { t: "Buy (ซื้อสินค้า)", h: "#/buy", p: "Buy" },
+    { t: "Buy View (รายการซื้อสินค้า)", h: "#/purchases", p: "BuyDetail" },
     S("Buy Item View (รายการซื้อ แยกตามสินค้า)", 1),
     "-",
     S("Purchase Order (สั่งซื้อสินค้า)", 2),
@@ -108,26 +108,26 @@ const MENU = [
     S("Credit Note Supplier No Refer (ลดหนี้,คืนสินค้า [ผู้จำหน่าย] ไม่อ้างอิงใบซื้อ)", 2),
     S("Credit Note Supplier View (รายการลดหนี้,คืนสินค้า [ผู้จำหน่าย])", 2),
   ] },
-  { t: "Stock (คลังสินค้า)", items: [
-    { t: "Stock View (คลังสินค้า)", h: "#/stock" },
+  { t: "Stock (คลังสินค้า)", p: "GroupStock", items: [
+    { t: "Stock View (คลังสินค้า)", h: "#/stock", p: "Stock" },
     "-",
     S("Produce (ผลิตสินค้า)", 2),
     S("Produce View (รายการผลิตสินค้า)", 2),
     "-",
-    { t: "Inventory Count (ตรวจนับสินค้า ในคลังสินค้า)", h: "#/stock", m: true },
-    { t: "Stock Adjustment (ปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/stock", m: true },
-    { t: "Stock Adjustment View (ดูรายการปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/moves", m: true },
+    { t: "Inventory Count (ตรวจนับสินค้า ในคลังสินค้า)", h: "#/stock", p: "InventoryCount" },
+    { t: "Stock Adjustment (ปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/stock", p: "StockAdjustment" },
+    { t: "Stock Adjustment View (ดูรายการปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/moves", p: "StockAdjustmentDetail" },
     "-",
-    { t: "โอนสินค้าระหว่างสาขา", h: "#/transfer", x: true },
-    { t: "ยืมสินค้าข้ามร้าน/สาขา", h: "#/loans", x: true },
+    { t: "โอนสินค้าระหว่างสาขา", h: "#/transfer", x: true, p: "StockTransfer" },
+    { t: "ยืมสินค้าข้ามร้าน/สาขา", h: "#/loans", x: true, p: "StockLoan" },
   ] },
-  { t: "Sell (ขาย)", items: [
-    { t: "Sell (ขาย)", h: "#/sell", k: "F2" },
-    { t: "Sell View (รายการขาย)", h: "#/sales" },
-    { t: "Sell Item View (รายการขาย แยกตามสินค้า)", h: "#/sale-items" },
+  { t: "Sell (ขาย)", p: "GroupSell", items: [
+    { t: "Sell (ขาย)", h: "#/sell", k: "F2", p: "Sell" },
+    { t: "Sell View (รายการขาย)", h: "#/sales", p: "SellDetail" },
+    { t: "Sell Item View (รายการขาย แยกตามสินค้า)", h: "#/sale-items", p: "SellItemDetail" },
     "-",
-    { t: "Quotation (เสนอราคา)", h: "#/sell?mode=quote" },
-    { t: "Quotation View (รายการใบเสนอราคา)", h: "#/sales?status=quote" },
+    { t: "Quotation (เสนอราคา)", h: "#/sell?mode=quote", p: "Quotation" },
+    { t: "Quotation View (รายการใบเสนอราคา)", h: "#/sales?status=quote", p: "QuotationDetail" },
     "-",
     S("Sell Billing Note (วางบิล)", 2),
     S("Sell Billing Note View (รายการวางบิล)", 2),
@@ -135,14 +135,14 @@ const MENU = [
     S("Credit Note Customer (ลดหนี้,รับคืน [ลูกค้า])", 2),
     S("Credit Note Customer View (รายการลดหนี้,รับคืน [ลูกค้า])", 2),
     "-",
-    { t: "Open Working Time (เปิดกะ)", h: "#/shift" },
-    { t: "Close Working Time (ปิดกะ)", h: "#/shift" },
+    { t: "Open Working Time (เปิดกะ)", h: "#/shift", p: "WorkingTimeOpen" },
+    { t: "Close Working Time (ปิดกะ)", h: "#/shift", p: "WorkingTimeClose" },
     S("Working Time View (รายการ เปิด-ปิด กะ)", 1),
     "-",
-    { t: "ใบส่งของ", h: "#/sell?mode=delivery", x: true },
+    { t: "ใบส่งของ", h: "#/sell?mode=delivery", x: true, p: "DeliveryNote" },
   ] },
-  { t: "Money (การเงิน)", items: [
-    { t: "Drawer (ลิ้นชักเก็บเงิน)", h: "#/shift" },
+  { t: "Money (การเงิน)", p: "GroupMoney", items: [
+    { t: "Drawer (ลิ้นชักเก็บเงิน)", h: "#/shift", p: "Drawer" },
     S("Credit Card Receive (รายการรับบัตรเครดิต)", 2),
     S("Loan Receive (รายการรับเงินผ่อน)", 2),
     S("Cheque Receive (รายการรับเช็ค)", 2),
@@ -156,26 +156,26 @@ const MENU = [
     "-",
     S("Expensed (ค่าใช้จ่าย)", 2),
   ] },
-  { t: "Report (รายงาน)", m: true, items: [
+  { t: "Report (รายงาน)", p: "GroupReport", items: [
     { t: "Report Buy Product (รายงานเกี่ยวกับการซื้อสินค้า)", sub: [], soon: 2 },
     { t: "Report Sell Product (รายงานเกี่ยวกับการขายสินค้า)", sub: [
-      { t: "ยอดขายและกำไร รายวัน/เดือน", h: "#/report-sales" },
+      { t: "ยอดขายและกำไร รายวัน/เดือน", h: "#/report-sales", p: "ReportSellProduct" },
     ] },
     { t: "Report Sell Service (รายงานเกี่ยวกับการขายบริการ)", sub: [], soon: 2 },
     S("Report Sell By Compare Sale (รายงานเปรียบเทียบยอดขาย ของพนักงานขาย)", 2),
-    { t: "Report Profit (รายงานกำไร เป็นช่วงเวลา)", h: "#/report-sales" },
-    { t: "Report Profit Daily, Monthly, Yearly (รายงานกำไร รายวัน, รายเดือน, รายปี)", h: "#/report-sales" },
+    { t: "Report Profit (รายงานกำไร เป็นช่วงเวลา)", h: "#/report-sales", p: "ReportProfit" },
+    { t: "Report Profit Daily, Monthly, Yearly (รายงานกำไร รายวัน, รายเดือน, รายปี)", h: "#/report-sales", p: "ReportProfitDayMonthYear" },
     S("Report Vat Buy (รายงานภาษีซื้อ)", 2),
     S("Report Vat Sell (รายงานภาษีขาย)", 2),
-    { t: "Report Stock Card (รายงานความเคลื่อนไหวของสินค้าและวัตถุดิบ)", h: "#/moves" },
-    { t: "Report Stock Left (รายงานสินค้าคงเหลือ และ สินค้าที่หมด)", h: "#/report-stock" },
-    { t: "Report Reorder Point (รายงานจุดสั่งซื้อ / เตือนสินค้าที่ใกล้หมด)", h: "#/report-reorder" },
+    { t: "Report Stock Card (รายงานความเคลื่อนไหวของสินค้าและวัตถุดิบ)", h: "#/moves", p: "ReportStockCard" },
+    { t: "Report Stock Left (รายงานสินค้าคงเหลือ และ สินค้าที่หมด)", h: "#/report-stock", p: "ReportStockLeft" },
+    { t: "Report Reorder Point (รายงานจุดสั่งซื้อ / เตือนสินค้าที่ใกล้หมด)", h: "#/report-reorder", p: "ReportStockMinNumber" },
     S("Report Product Last Buy Price (รายงานราคาซื้อสินค้าล่าสุด)", 2),
     S("Report Product Last Sell Price (รายงานราคาขายสินค้าล่าสุด)", 2),
     S("Report Unpaid Supplier (รายงานเจ้าหนี้ค้างชำระ)", 2),
     S("Report Unpaid Customer (รายงานลูกหนี้ค้างชำระ)", 2),
-    { t: "Report Delete Item in Sell Page (รายงานการลบรายการในหน้าขาย)", h: "#/report-removed" },
-    { t: "Report LogIn LogOut Time (รายงานเวลาเปิดปิดโปรแกรม)", h: "#/report-logins" },
+    { t: "Report Delete Item in Sell Page (รายงานการลบรายการในหน้าขาย)", h: "#/report-removed", p: "ReportSellDeleteItem" },
+    { t: "Report LogIn LogOut Time (รายงานเวลาเปิดปิดโปรแกรม)", h: "#/report-logins", p: "ReportLogInLogOutTime" },
     { t: "Report Specific (รายงานที่เฉพาะเจาะจง)", sub: [], soon: 2 },
   ] },
   { t: "Windows", items: [
@@ -217,7 +217,7 @@ const ROUTES = {
   "/branches": () => import("./pages/masters.js").then((m) => ({ render: m.renderBranches })),
   "/customers": () => import("./pages/contacts.js").then((m) => ({ render: m.renderCustomers })),
   "/suppliers": () => import("./pages/contacts.js").then((m) => ({ render: m.renderSuppliers })),
-  "/users": () => import("./pages/settings.js").then((m) => ({ render: m.renderUsers })),
+  "/users": () => import("./pages/officer.js"),
   "/settings": () => import("./pages/settings.js"),
   "/password": () => import("./pages/settings.js").then((m) => ({ render: m.renderPassword })),
   "/backup": () => import("./pages/settings.js").then((m) => ({ render: m.renderBackup })),
@@ -241,7 +241,7 @@ function renderSoon(app) {
 const menuHref = (i) => (i.h ? i.h : i.soon !== undefined ? `#/soon?t=${encodeURIComponent(i.t)}&p=${i.soon}` : "");
 function menuItems(items, mgr) {
   return items
-    .filter((i) => i === "-" || ((!i.m || mgr) && (!i.br || canSwitch)))
+    .filter((i) => i === "-" || ((!i.m || mgr) && (!i.p || auth.can(i.p)) && (!i.br || canSwitch)))
     .map((i) => {
       if (i === "-") return "<hr>";
       if (i.off) return `<span class="off">${esc(i.t)}</span>`;
@@ -253,6 +253,17 @@ function menuItems(items, mgr) {
       return `<a href="${menuHref(i)}" class="${i.x ? "x" : ""}">${esc(i.t)}${i.k ? `<kbd>${i.k}</kbd>` : ""}</a>`;
     })
     .join("");
+}
+// May this person open the current page? Yes when any menu item leading to it is allowed
+// (e.g. #/moves is both Stock Adjustment View and Report Stock Card). Pages without a menu item: yes.
+function pageAllowed() {
+  const h = location.hash.split("&")[0];
+  const all = [];
+  const walk = (items) => items.forEach((i) => { if (i !== "-") { all.push(i); if (i.sub) walk(i.sub); } });
+  MENU.forEach((g) => walk(g.items));
+  let hits = all.filter((i) => i.h === h);
+  if (!hits.length) hits = all.filter((i) => i.h && i.h === h.split("?")[0]);
+  return !hits.length || hits.some((i) => !i.p || auth.can(i.p));
 }
 // the menu item that opened the current page, for the title line and Windows > 1.
 function currentItem() {
@@ -272,8 +283,8 @@ function paintWindowTitle() {
 let canSwitch = false;
 async function buildMenu() {
   const mgr = auth.isManager;
-  canSwitch = (await branches().catch(() => [])).length > 1 && (mgr || !!auth.user?.can_cross_shop);
-  $("#menu").innerHTML = MENU.filter((g) => !g.m || mgr)
+  canSwitch = (await switchableBranches().catch(() => [])).length > 1;
+  $("#menu").innerHTML = MENU.filter((g) => (!g.m || mgr) && (!g.p || auth.can(g.p)))
     .map((g) => `<div class="mi"><button type="button">${esc(g.t)}</button><div class="dd">${menuItems(g.items, mgr)}</div></div>`)
     .join("") + `<button type="button" id="fsbtn" class="fsbtn" title="ย่อ/ขยาย เต็มจอ (F11)">⛶ เต็มจอ</button>`;
   // full screen on/off, next to Help (owner's request)
@@ -385,6 +396,11 @@ async function route() {
   }
   const load = ROUTES[path];
   paintWindowTitle();
+  // a page whose menu item needs a right this person lacks (typed or bookmarked address)
+  if (!pageAllowed()) {
+    app.innerHTML = `<div class="card"><h2>ไม่มีสิทธิ์ใช้เมนูนี้</h2><p class="mut">ให้ผู้ดูแลเปิดสิทธิ์ที่ Data &gt; Officer (พนักงาน) &gt; Access Level</p></div>`;
+    return;
+  }
   if (!load) {
     location.hash = "#/sell";
     return;
@@ -569,7 +585,7 @@ async function start() {
     // everyone sees when an admin switched on "website being updated" (File > Update Program)
     $("#upd-flag")?.remove();
     if (info.updating) {
-      $("#wtitle").insertAdjacentHTML("afterend", ` <span id="upd-flag" title="ระบบอาจเริ่มใหม่เองสักครู่เมื่อมีเวอร์ชันใหม่">🔧 กำลังปรับปรุงเว็บไซต์${auth.isAdmin ? ' <button type="button" id="upd-now" class="updnow">⟳ อัปเดตทันที</button>' : ""}</span>`);
+      $("#wtitle").insertAdjacentHTML("afterend", ` <span id="upd-flag" title="ระบบอาจเริ่มใหม่เองสักครู่เมื่อมีเวอร์ชันใหม่">🔧 กำลังปรับปรุงเว็บไซต์${auth.can("UpdateProgram") ? ' <button type="button" id="upd-now" class="updnow">⟳ อัปเดตทันที</button>' : ""}</span>`);
       $("#upd-now")?.addEventListener("click", updateNow);
     }
   } catch {}
@@ -582,7 +598,7 @@ async function start() {
   if (auth.token) {
     await refreshAuth();
     if (auth.token) buildMenu();
-    if (auth.token && auth.isAdmin) {
+    if (auth.token && auth.can("EditCancelOfficer")) {
       // remind the admin of staff waiting for approval
       import("./api.js").then(({ col }) => col("users").list({ filter: "pending = true", perPage: 1 })).then((r) => {
         if (r.totalItems) toast(`มีพนักงานใหม่รออนุมัติ ${r.totalItems} คน ที่ Data > Officer (พนักงาน)`);

@@ -2,7 +2,7 @@
 // Borrowing goods between shops / branches (ยืมสินค้า). See pb_migrations/1765200000_loans.js.
 
 // POST /api/pos/loans  { from_branch?, to_branch, borrower_name, due_date, note, lines: [{ product, unit?, qty }] }
-// Staff lend from their own branch; managers from any branch.
+// Staff lend from their own branch, or another branch they may log in to (Data > Officer).
 routerAdd(
   "POST",
   "/api/pos/loans",
@@ -12,6 +12,7 @@ routerAdd(
     const lines = Array.isArray(body.lines) ? body.lines : [];
     if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
     if (!body.to_branch) throw new BadRequestError("เลือกร้าน/สาขาที่ยืม");
+    pos.need(e.auth, "StockLoan", "ไม่มีสิทธิ์ทำใบยืมสินค้า");
     let result = null;
     $app.runInTransaction((tx) => {
       const cfg = pos.getSettings(tx);
@@ -70,6 +71,7 @@ routerAdd(
     const lib = require(`${__hooks}/lib/loans.js`);
     const body = e.requestInfo().body || {};
     const lines = Array.isArray(body.lines) ? body.lines : [];
+    pos.need(e.auth, "StockLoan", "ไม่มีสิทธิ์รับคืนสินค้ายืม");
     let result = null;
     $app.runInTransaction((tx) => {
       const cfg = pos.getSettings(tx);
@@ -111,7 +113,7 @@ routerAdd(
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
     const lib = require(`${__hooks}/lib/loans.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("ปิดยอดใบยืมได้เฉพาะผู้จัดการ");
+    pos.need(e.auth, "StockLoanSettle", "ไม่มีสิทธิ์ปิดยอดใบยืม");
     const body = e.requestInfo().body || {};
     const note = String(body.note || "").trim();
     if (!note) throw new BadRequestError("ใส่หมายเหตุว่าปิดยอดอย่างไร เช่น เลขที่บิลที่ออกให้");

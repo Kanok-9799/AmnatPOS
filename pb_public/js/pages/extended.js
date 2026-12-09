@@ -24,7 +24,7 @@ export const renderBrands = (app) => masterPage(app, BRAND);
 
 async function masterPage(app, d) {
   app.className = "full";
-  const mgr = auth.isManager;
+  const mgr = d.collection === "brands" ? auth.can("AddBrand") || auth.can("EditCancelBrand") : auth.can("AddProductGroup") || auth.can("EditCancelProductGroup");
   app.innerHTML = `<div class="ssp grey">
     <div class="sfilter">
       <label class="w3">${esc(d.nameLabel)}<input id="f_name" autofocus></label>
@@ -63,7 +63,7 @@ async function masterPage(app, d) {
       buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
       onSubmit: (dlg) => $("[name=name]", dlg).value.trim(),
     });
-  const guard = () => (mgr ? true : (toast("เฉพาะผู้จัดการ", "err"), false));
+  const guard = () => (mgr ? true : (toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"), false));
   const add = async () => {
     if (!guard()) return;
     const name = await ask(`เพิ่ม${d.noun}`);
@@ -113,7 +113,7 @@ async function masterPage(app, d) {
 // ---------- Unit ----------
 export async function renderUnits(app) {
   app.className = "full";
-  const mgr = auth.isManager;
+  const mgr = auth.can("Unit");
   app.innerHTML = `<div class="ssp khaki">
     <div class="sfilter">
       <label class="w3">Unit Name (ชื่อหน่วย)<input id="f_name" autofocus></label>
@@ -141,7 +141,7 @@ export async function renderUnits(app) {
     paint();
   };
   const add = async () => {
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!mgr) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     const name = await dialog({
       title: "เพิ่มหน่วย",
       body: field("หน่วย", "name", "", 'required autofocus maxlength="40"'),
@@ -156,7 +156,7 @@ export async function renderUnits(app) {
   const del = async () => {
     const r = items[sel];
     if (!r) return toast("เลือกหน่วยก่อน", "err");
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!mgr) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     if (!(await confirmBox(`ลบหน่วย "${r.name}"?`, "ลบ"))) return;
     await col("units").remove(r.id);
     await search();
@@ -176,7 +176,7 @@ export async function renderUnits(app) {
 // ---------- Set Reorder Point ----------
 export async function renderReorder(app) {
   app.className = "full";
-  const mgr = auth.isManager;
+  const mgr = auth.can("ProductAlert");
   const [groups, brands, list, mine] = await Promise.all([col("product_groups").all({ sort: "name" }), col("brands").all({ sort: "name" }), branches(), myBranch()]);
   const opt = (l, none) => [["", none], ...l.map((x) => [x.id, x.name])];
   const brOpts = (mgr ? list : list.filter((b) => b.id === mine?.id)).map((b) => [b.id, b.name]);
@@ -262,7 +262,7 @@ export async function renderReorder(app) {
       buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
       onSubmit: (dlg) => ({ alert_qty: Number($("[name=alert_qty]", dlg).value) || 0, must_have_qty: Number($("[name=must_have_qty]", dlg).value) || 0 }),
     });
-  const guard = () => (mgr ? true : (toast("เฉพาะผู้จัดการ", "err"), false));
+  const guard = () => (mgr ? true : (toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"), false));
   const add = async () => {
     if (!guard()) return;
     const p = await pickProduct();
@@ -320,7 +320,7 @@ export async function renderReorder(app) {
 // Service lines for the sell page's Add Service (ค่าขนส่ง, ค่ารถ, ค่าบริการติดตั้ง ...)
 export async function renderServices(app) {
   app.className = "full";
-  const mgr = auth.isManager;
+  const mgr = auth.can("AddService") || auth.can("EditCancelService");
   const groups = await col("product_groups").all({ sort: "name" });
   app.innerHTML = `<div class="ssp cyan">
     <div class="sfilter">
@@ -360,7 +360,7 @@ export async function renderServices(app) {
     sel = items.length ? 0 : -1;
     paint();
   };
-  const guard = () => (mgr ? true : (toast("เฉพาะผู้จัดการ", "err"), false));
+  const guard = () => (mgr ? true : (toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"), false));
   const open = async (r) => {
     if (!guard()) return;
     const isNew = !r;

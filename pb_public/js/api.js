@@ -26,6 +26,14 @@ export const auth = {
   get isAdmin() {
     return this.user?.role === "admin";
   },
+  // Access Level right (Data > Officer > Access Level). Admins have every right. The server fills every
+  // user's map; a session from before that falls back to the old rule (managers yes, staff no).
+  can(key) {
+    if (this.isAdmin) return true;
+    const p = this.user?.perms;
+    if (p && typeof p === "object" && Object.keys(p).length) return p[key] === true;
+    return this.isManager;
+  },
 };
 
 export class ApiError extends Error {

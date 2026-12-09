@@ -16,7 +16,7 @@ export async function render(app) {
   first.setDate(1);
   app.innerHTML = `<h2>รายงานยอดขายและกำไร</h2><div class="toolbar">
     <label>ตั้งแต่<input type="date" id="from" value="${ymd(first)}"></label><label>ถึง<input type="date" id="to" value="${ymd()}"></label>
-    ${await branchSelect("สาขา", "b", undefined, { withAll: true, attrs: 'id="br"' })}
+    ${await branchSelect("สาขา", "b", undefined, { withAll: "ViewOtherBranchReport", any: "ViewOtherBranchReport", attrs: 'id="br"' })}
     ${select("สรุป", "g", [["day", "รายวัน"], ["month", "รายเดือน"], ["year", "รายปี"]], "day", 'id="grp"')}
     <button id="go" class="p">แสดง</button><button id="csv">ส่งออก Excel (CSV)</button></div>
     <div class="stats" id="stats"></div><div class="row" style="align-items:flex-start"><div class="card grow" id="days"></div><div class="card grow" id="topp"></div></div>`;
@@ -49,7 +49,7 @@ export async function render(app) {
 }
 
 export async function renderStock(app) {
-  app.innerHTML = `<h2>สินค้าคงเหลือ และมูลค่า</h2><p class="mut">มูลค่าคิดจากล็อตที่ยังเหลือ (ทุนไม่รวม VAT, เข้าก่อนออกก่อน)</p><div class="toolbar">${await branchSelect("สาขา", "b", undefined, { withAll: true, attrs: 'id="br"' })}<button id="csv">ส่งออก Excel (CSV)</button></div><div id="list">กำลังคำนวณ...</div>`;
+  app.innerHTML = `<h2>สินค้าคงเหลือ และมูลค่า</h2><p class="mut">มูลค่าคิดจากล็อตที่ยังเหลือ (ทุนไม่รวม VAT, เข้าก่อนออกก่อน)</p><div class="toolbar">${await branchSelect("สาขา", "b", undefined, { withAll: "ViewOtherBranchReport", any: "ViewOtherBranchReport", attrs: 'id="br"' })}<button id="csv">ส่งออก Excel (CSV)</button></div><div id="list">กำลังคำนวณ...</div>`;
   let rows = [];
   const load = async () => {
     $("#list").textContent = "กำลังคำนวณ...";
@@ -74,7 +74,7 @@ export async function renderStock(app) {
 
 export async function renderReorder(app) {
   app.innerHTML = `<h2>จุดสั่งซื้อ / สินค้าใกล้หมด</h2><p class="mut">สินค้าที่คงเหลือไม่เกินจุดสั่งซื้อ (ตั้งจุดสั่งซื้อได้ที่หน้าข้อมูลสินค้า) เลือกสาขาเพื่อดูว่าสาขาไหนของใกล้หมด</p>
-    <div class="toolbar">${await branchSelect("สาขา", "b", undefined, { withAll: true, attrs: 'id="br"' })}</div><div id="list"></div>`;
+    <div class="toolbar">${await branchSelect("สาขา", "b", undefined, { withAll: "ViewOtherBranchReport", any: "ViewOtherBranchReport", attrs: 'id="br"' })}</div><div id="list"></div>`;
   const load = async () => {
     const br = $("#br").value;
     let items;

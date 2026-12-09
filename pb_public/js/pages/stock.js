@@ -12,12 +12,13 @@ const MOVE_TYPES = {
 };
 
 export async function render(app) {
-  const mgr = auth.isManager;
+  const mgr = auth.can("StockAdjustment") || auth.can("InventoryCount");
+  const showCost = auth.can("CanViewCost");
   const list = await branches();
   const mine = await myBranch();
   app.innerHTML = `<h2>คลังสินค้า</h2><div class="toolbar">
     <label class="grow">ค้นหา<input id="qq" placeholder="ชื่อ รหัส หรือบาร์โค้ด"></label>
-    ${await branchSelect("สาขา", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' })}
+    ${await branchSelect("สาขา", "b", undefined, { withAll: "ViewOtherBranchStock", any: "ViewOtherBranchStock", attrs: 'id="br"' })}
     ${select("แสดง", "f", [["", "ทั้งหมด"], ["low", "ต่ำกว่าจุดสั่งซื้อ"], ["neg", "ติดลบ"], ["has", "มีของ"]], "", 'id="flt"')}
     <button id="gotr" class="auto">โอนสินค้าระหว่างสาขา</button></div>
     <p class="mut">${mgr ? "คลิกสินค้าเพื่อปรับปรุงจำนวน / ตรวจนับ หรือดูความเคลื่อนไหว" : "ดูได้ทุกสาขา ขายและโอนออกได้จากสาขาของตัวเอง"}</p><div id="list"></div>`;
@@ -50,10 +51,10 @@ export async function render(app) {
     const cls = (v, p) => (v < 0 || (p.reorder_point && v <= p.reorder_point) ? "low" : "");
     const multi = list.length > 1;
     $("#list").innerHTML = table(
-      ["รหัส", "ชื่อสินค้า", ...(multi ? list.map((b) => "#" + b.name) : []), "#" + (br ? "คงเหลือสาขานี้" : "รวมทุกสาขา"), "หน่วย", "#จุดสั่งซื้อ", ...(mgr ? ["#ทุนล่าสุด", "#มูลค่าโดยประมาณ"] : [])],
+      ["รหัส", "ชื่อสินค้า", ...(multi ? list.map((b) => "#" + b.name) : []), "#" + (br ? "คงเหลือสาขานี้" : "รวมทุกสาขา"), "หน่วย", "#จุดสั่งซื้อ", ...(showCost ? ["#ทุนล่าสุด", "#มูลค่าโดยประมาณ"] : [])],
       items.map((p) => {
         const v = qtyOf(p);
-        return `<tr class="click" data-id="${p.id}"><td>${esc(p.code || p.barcode)}</td><td>${esc(p.name)}</td>${multi ? list.map((b) => `<td class="n ${b.id === br ? "sel" : ""}">${fq(sb[p.id]?.[b.id] || 0)}</td>`).join("") : ""}<td class="n ${cls(v, p)}"><b>${fq(v)}</b></td><td>${esc(p.unit)}</td><td class="n">${fq(p.reorder_point)}</td>${mgr ? `<td class="n">${fm(p.last_buy_cost, 4)}</td><td class="n">${fm(Math.max(0, v) * p.last_buy_cost)}</td>` : ""}</tr>`;
+        return `<tr class="click" data-id="${p.id}"><td>${esc(p.code || p.barcode)}</td><td>${esc(p.name)}</td>${multi ? list.map((b) => `<td class="n ${b.id === br ? "sel" : ""}">${fq(sb[p.id]?.[b.id] || 0)}</td>`).join("") : ""}<td class="n ${cls(v, p)}"><b>${fq(v)}</b></td><td>${esc(p.unit)}</td><td class="n">${fq(p.reorder_point)}</td>${showCost ? `<td class="n">${fm(p.last_buy_cost, 4)}</td><td class="n">${fm(Math.max(0, v) * p.last_buy_cost)}</td>` : ""}</tr>`;
       })
     );
     $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
@@ -94,7 +95,7 @@ export async function renderTransfer(app) {
   const list = await branches();
   const mine = await myBranch();
   if (list.length < 2) {
-    app.innerHTML = `<h2>โอนสินค้าระหว่างสาขา</h2><p>ต้องมีอย่างน้อย 2 สาขาก่อน ${auth.isManager ? '<a href="#/branches">เพิ่มสาขา</a>' : "(ให้ผู้จัดการเพิ่มสาขา)"}</p>`;
+    app.innerHTML = `<h2>โอนสินค้าระหว่างสาขา</h2><p>ต้องมีอย่างน้อย 2 สาขาก่อน ${auth.can("EditBranch") ? '<a href="#/branches">เพิ่มสาขา</a>' : "(ให้ผู้ดูแลเพิ่มสาขา)"}</p>`;
     return;
   }
   const lines = [];

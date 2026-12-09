@@ -11,12 +11,12 @@ export async function render(app) {
   const list = await branches();
   const mine = await myBranch();
   if (list.length < 2) {
-    app.innerHTML = `<h2>ยืมสินค้าข้ามร้าน/สาขา</h2><p>ต้องมีอย่างน้อย 2 ร้าน/สาขาก่อน ${auth.isManager ? '<a href="#/branches">เพิ่มสาขา</a>' : "(ให้ผู้จัดการเพิ่มสาขา)"}</p>`;
+    app.innerHTML = `<h2>ยืมสินค้าข้ามร้าน/สาขา</h2><p>ต้องมีอย่างน้อย 2 ร้าน/สาขาก่อน ${auth.can("EditBranch") ? '<a href="#/branches">เพิ่มสาขา</a>' : "(ให้ผู้ดูแลเพิ่มสาขา)"}</p>`;
     return;
   }
   app.innerHTML = `<h2>ยืมสินค้าข้ามร้าน/สาขา</h2><div class="toolbar">
     ${select("สถานะ", "st", [["open", "ค้างคืน"], ["closed", "ปิดแล้ว"], ["", "ทั้งหมด"]], "open", 'id="st"')}
-    ${await branchSelect("ร้าน/สาขา (ให้ยืมหรือยืม)", "b", undefined, { withAll: true, any: true, attrs: 'id="br"' })}
+    ${await branchSelect("ร้าน/สาขา (ให้ยืมหรือยืม)", "b", undefined, { withAll: "ViewOtherBranchStock", any: true, attrs: 'id="br"' })}
     <span class="grow"></span><button id="new" class="p auto">+ ให้ยืมสินค้า</button></div>
     <p class="mut">ให้ยืม = ย้ายของจากร้านเราไปอีกร้าน (ตัดสต็อกร้านเรา เพิ่มสต็อกร้านที่ยืม) เมื่อคืนของ ร้านที่ยืมกด "คืนของ" ส่วนที่ไม่คืน ผู้จัดการ "ปิดยอด" พร้อมหมายเหตุ เช่น เลขที่บิลที่ออกให้</p>
     <div id="list"></div>`;
@@ -51,9 +51,9 @@ async function showLoan(id, list) {
   const [l, items] = await Promise.all([col("loans").get(id, { expand: "user" }), col("loan_items").all({ filter: `loan = ${q(id)}` })]);
   const isOpen = l.status === "open";
   const mine = await myBranch();
-  const canReturn = isOpen && (auth.isManager || mine?.id === l.to_branch);
+  const canReturn = isOpen && auth.can("StockLoan") && (auth.isAdmin || mine?.id === l.to_branch);
   const buttons = [{ label: "ปิด", value: null }];
-  if (isOpen && auth.isManager) buttons.push({ label: "ปิดยอดส่วนที่ไม่คืน", value: "settle", cls: "d" });
+  if (isOpen && auth.can("StockLoanSettle")) buttons.push({ label: "ปิดยอดส่วนที่ไม่คืน", value: "settle", cls: "d" });
   if (canReturn) buttons.push({ label: "บันทึกคืนของ", value: "ok", cls: "p", submit: true });
   const v = await dialog({
     title: `ใบยืม ${l.doc_no}${isOpen ? "" : " (ปิดแล้ว)"}`,

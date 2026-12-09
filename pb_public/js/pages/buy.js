@@ -5,7 +5,7 @@ import { loadUnits, pickProduct, pickContact, findByCode } from "../pick.js";
 import { branches, branchSelect } from "../branch.js";
 
 export async function render(app) {
-  if (!auth.isManager) return (app.innerHTML = "<p>เฉพาะผู้จัดการ</p>");
+  if (!auth.can("Buy")) return (app.innerHTML = "<p>ไม่มีสิทธิ์ซื้อสินค้า</p>");
   let s = { supplier: null, vat_type: "exclude", credit_days: 0, supplier_doc_no: "", date: ymd(), discount_pct: 0, discount_cash: 0, paid: false, comment: "", lines: [] };
   const bsel = (await branches()).length > 1 ? await branchSelect("รับเข้าสาขา", "branch", undefined, { attrs: 'id="br"' }) : "";
   app.innerHTML = `<h2>ซื้อสินค้า (รับเข้าสต็อก)</h2>
@@ -127,7 +127,7 @@ export async function render(app) {
 }
 
 export async function renderList(app) {
-  if (!auth.isManager) return (app.innerHTML = "<p>เฉพาะผู้จัดการ</p>");
+  if (!auth.can("BuyDetail")) return (app.innerHTML = "<p>ไม่มีสิทธิ์ดูรายการซื้อ</p>");
   const first = new Date();
   first.setDate(1);
   app.innerHTML = `<h2>รายการซื้อ</h2><div class="toolbar">

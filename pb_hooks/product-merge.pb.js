@@ -10,7 +10,7 @@ routerAdd(
   "/api/pos/products/merge",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("รวมสินค้าได้เฉพาะผู้จัดการ");
+    pos.need(e.auth, "CancelProduct", "ไม่มีสิทธิ์รวมสินค้าซ้ำ");
     const body = e.requestInfo().body || {};
     const keepId = String(body.keep || "");
     const mergeIds = [...new Set((body.merge || []).map(String))].filter((x) => x && x !== keepId);
@@ -134,7 +134,7 @@ routerAdd(
   "/api/pos/products/sale-counts",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("เฉพาะผู้จัดการ");
+    pos.need(e.auth, "Product");
     const ids = ((e.requestInfo().body || {}).ids || []).map(String).filter((x) => /^[a-z0-9]{1,30}$/.test(x)).slice(0, 20000);
     const out = {};
     for (let i = 0; i < ids.length; i += 500) {
