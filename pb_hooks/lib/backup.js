@@ -4,20 +4,24 @@ function backupDir() {
   return $os.getenv("AMNATPOS_BACKUP_DIR") || $app.dataDir() + "/../backups";
 }
 
-// force=false: at most one file per day (amnatpos-2569-12-08.db). Keeps the newest 60.
+// File name has date and time (Bangkok, Buddhist year): amnatpos-2569-12-08-2030.db
+// force=false (the automatic one after 20:00): skipped when tonight's file exists. Keeps the newest 60.
 function backupNow(force) {
   const dir = backupDir();
   const t = new Date(Date.now() + 7 * 3600000);
   const p = (n) => String(n).padStart(2, "0");
   const day = `${t.getUTCFullYear() + 543}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`;
-  let file = `${dir}/amnatpos-${day}.db`;
-  let exists = false;
+  if (!force) {
+    try {
+      const tonight = new RegExp(`^amnatpos-${day}(\\.db|-2[0-3])`);
+      if ($os.readDir(dir).some((f) => tonight.test(f.name()))) return null;
+    } catch (e) {}
+  }
+  let file = `${dir}/amnatpos-${day}-${p(t.getUTCHours())}${p(t.getUTCMinutes())}.db`;
   try {
     $os.stat(file);
-    exists = true;
+    file = `${dir}/amnatpos-${day}-${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}.db`;
   } catch (e) {}
-  if (exists && !force) return null;
-  if (exists) file = `${dir}/amnatpos-${day}-${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}.db`;
   $os.mkdirAll(dir, 0o755);
   $app.db().newQuery("VACUUM INTO {:f}").bind({ f: file }).execute();
   const files = $os
