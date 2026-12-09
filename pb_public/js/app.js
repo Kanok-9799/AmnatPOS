@@ -3,6 +3,19 @@ import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finish
 import { $, $$, esc, toast, dialog } from "./ui.js";
 import { branches, homeBranch, workBranch, setWorkBranch, switchableBranches } from "./branch.js";
 
+// Full screen at once when the web opens (owner's request). Browsers allow full screen only after a click or a key
+// press, so the first click or key on the page turns it on. Leaving it with the ⛶ button keeps the window next time
+// too; leaving it with Esc only for this visit.
+const FS_KEY = "amnatpos.fullscreen";
+let fsDeclined = false;
+let fsByButton = false;
+const autoFs = () => {
+  if (fsDeclined || localStorage.getItem(FS_KEY) === "0" || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  document.documentElement.requestFullscreen().catch(() => {});
+};
+document.addEventListener("pointerdown", autoFs, true);
+document.addEventListener("keydown", (e) => e.key !== "Escape" && autoFs(), true);
+
 // Menu bar copied item for item from SabuySoft (File, Data, Buy, Stock, Sell, Money, Report, Windows, Help)
 // so staff find everything where it used to be and nothing is forgotten when screens are reworked later.
 // h: page; soon: phase it is planned for (opens a placeholder page); off: greyed out like in SabuySoft;
@@ -246,13 +259,20 @@ async function buildMenu() {
   const paintFs = () => (fs.textContent = document.fullscreenElement ? "🗗 ย่อจอ" : "⛶ เต็มจอ");
   fs.addEventListener("click", async () => {
     try {
+      // the button also sets what happens next time: left full screen by the button = stay in a window
+      localStorage.setItem(FS_KEY, document.fullscreenElement ? "0" : "1");
+      fsByButton = true;
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
     } catch {
       toast("เบราว์เซอร์นี้เปิดเต็มจอจากปุ่มไม่ได้ ใช้ปุ่ม F11 แทน", "err");
     }
   });
-  document.onfullscreenchange = paintFs;
+  document.onfullscreenchange = () => {
+    if (!document.fullscreenElement && !fsByButton) fsDeclined = true; // left with Esc: not again on this visit
+    fsByButton = false;
+    paintFs();
+  };
   paintFs();
   $$(".mi > button").forEach((b) =>
     b.addEventListener("click", (e) => {
