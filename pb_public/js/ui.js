@@ -1,3 +1,4 @@
+import { wheelForPager } from "./paging.js";
 // Small UI helpers shared by all pages.
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -128,6 +129,20 @@ export function table(headers, rows, empty = "ยังไม่มีข้อ�
     .join("")}</tr></thead><tbody>${rows.length ? rows.join("") : `<tr><td colspan="${headers.length}" class="mut">${esc(empty)}</td></tr>`}</tbody></table></div>`;
 }
 
+/**
+ * A long list that is already loaded, drawn 100 rows per page with the pager below (and wheel paging).
+ * before: html above the table (totals...). Keeps the page fast however many rows there are.
+ */
+export function pagedTable(box, headers, rows, empty, before = "", perPage = 100) {
+  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  const draw = (n) => {
+    const page = Math.max(1, Math.min(n, pages));
+    box.innerHTML = before + table(headers, rows.slice((page - 1) * perPage, page * perPage), empty);
+    if (pages > 1) box.appendChild(pager(page, pages, draw));
+  };
+  draw(1);
+}
+
 export function pager(page, totalPages, onGo) {
   const el = document.createElement("div");
   el.className = "pager";
@@ -136,6 +151,8 @@ export function pager(page, totalPages, onGo) {
     const p = e.target.dataset?.p;
     if (p) onGo(+p);
   });
+  // the mouse wheel turns these pages too: keep turning it at the end of the list (see paging.js)
+  wheelForPager(el, page, Math.max(1, totalPages), (p) => Promise.resolve(onGo(p)));
   return el;
 }
 

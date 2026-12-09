@@ -32,54 +32,84 @@ export function makePager(id, go, scrollEl) {
  * more notches the next page opens at its top (at the top, turning up opens the page before at its end). A short
  * hint shows how it goes. After a page turn the wheel rests for 0.8 s, so one long fast scroll does not race through pages.
  */
-export function wheelPaging(box, { page, pages, go }) {
+export function wheelPaging(box, opts) {
+  const step = wheelStepper(opts);
+  box.addEventListener("wheel", (e) => step(e, box), { passive: true });
+}
+
+function wheelStepper({ page, pages, go }) {
   const NEED = 300; // wheel distance past the end (about three notches of a mouse wheel)
   let push = 0;
   let restUntil = 0;
   let busy = false;
   let hint = null;
   let hintTimer = 0;
-  const showHint = (text) => {
+  const showHint = (box, text) => {
     if (!hint) {
       hint = document.createElement("div");
       hint.className = "wheelhint";
       document.body.appendChild(hint);
     }
-    const r = box.getBoundingClientRect();
+    const r = box === document.scrollingElement ? { left: 0, width: innerWidth, bottom: innerHeight } : box.getBoundingClientRect();
     hint.textContent = text;
     hint.style.left = `${r.left + r.width / 2}px`;
-    hint.style.top = `${r.bottom - 34}px`;
+    hint.style.top = `${Math.min(r.bottom, innerHeight) - 34}px`;
     hint.hidden = false;
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => (hint.hidden = true), 900);
   };
-  box.addEventListener(
-    "wheel",
-    async (e) => {
-      if (busy || !e.deltaY || pages() <= 1 || Date.now() < restUntil) return;
-      const down = e.deltaY > 0;
-      const edge = down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 2 && page() < pages() : box.scrollTop <= 0 && page() > 1;
-      if (!edge || (push && Math.sign(push) !== Math.sign(e.deltaY))) {
-        push = 0;
-        if (!edge) return;
-      }
-      // a mouse notch is about 100; a touchpad sends many small steps
-      push += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-      const to = page() + (down ? 1 : -1);
-      if (Math.abs(push) < NEED) {
-        showHint(`${down ? "เลื่อนต่อ" : "เลื่อนขึ้นต่อ"} เพื่อไปหน้า ${to} ${"●".repeat(Math.min(3, Math.ceil((Math.abs(push) / NEED) * 3)))}${"○".repeat(3 - Math.min(3, Math.ceil((Math.abs(push) / NEED) * 3)))}`);
-        return;
-      }
+  return async (e, box) => {
+    if (busy || !e.deltaY || pages() <= 1 || Date.now() < restUntil) return;
+    const down = e.deltaY > 0;
+    const edge = down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 2 && page() < pages() : box.scrollTop <= 0 && page() > 1;
+    if (!edge || (push && Math.sign(push) !== Math.sign(e.deltaY))) {
       push = 0;
-      busy = true;
-      showHint(`หน้า ${to}`);
-      try {
-        await go(to);
-        box.scrollTop = down ? 0 : box.scrollHeight;
-      } finally {
-        busy = false;
-        restUntil = Date.now() + 800;
-      }
+      if (!edge) return;
+    }
+    // a mouse notch is about 100; a touchpad sends many small steps
+    push += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    const to = page() + (down ? 1 : -1);
+    if (Math.abs(push) < NEED) {
+      const dots = Math.min(3, Math.ceil((Math.abs(push) / NEED) * 3));
+      showHint(box, `${down ? "เลื่อนต่อ" : "เลื่อนขึ้นต่อ"} เพื่อไปหน้า ${to} ${"●".repeat(dots)}${"○".repeat(3 - dots)}`);
+      return;
+    }
+    push = 0;
+    busy = true;
+    showHint(box, `หน้า ${to}`);
+    try {
+      await go(to);
+      box.scrollTop = down ? 0 : box.scrollHeight;
+    } finally {
+      busy = false;
+      restUntil = Date.now() + 800;
+    }
+  };
+}
+
+// ---- the same for the older lists that draw ui.js pager() under the table (sales, purchases, stock, loans...) ----
+// The newest pager on the screen is the active one; the wheel works in whatever box scrolls that list.
+let active = null; // { el, page, pages, go }
+let globalStep = null;
+const scrollBoxOf = (t) => {
+  for (let n = t instanceof Element ? t : null; n && n !== document.body; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
+  }
+  return document.scrollingElement;
+};
+export function wheelForPager(el, page, pages, go) {
+  active = { el, page, pages, go };
+  if (globalStep) return;
+  globalStep = wheelStepper({ page: () => active.page, pages: () => active.pages, go: (n) => active.go(n) });
+  document.addEventListener(
+    "wheel",
+    (e) => {
+      if (!active?.el.isConnected || document.querySelector("dialog[open]")) return;
+      const box = scrollBoxOf(e.target);
+      const list = active.el.parentElement;
+      if (box !== document.scrollingElement && !box.contains(list) && !list.contains(box)) return;
+      globalStep(e, box);
     },
     { passive: true }
   );

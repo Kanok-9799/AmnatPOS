@@ -56,7 +56,7 @@ export async function render(app) {
         return `<tr class="click" data-id="${p.id}"><td>${esc(p.code || p.barcode)}</td><td>${esc(p.name)}</td>${multi ? list.map((b) => `<td class="n ${b.id === br ? "sel" : ""}">${fq(sb[p.id]?.[b.id] || 0)}</td>`).join("") : ""}<td class="n ${cls(v, p)}"><b>${fq(v)}</b></td><td>${esc(p.unit)}</td><td class="n">${fq(p.reorder_point)}</td>${mgr ? `<td class="n">${fm(p.last_buy_cost, 4)}</td><td class="n">${fm(Math.max(0, v) * p.last_buy_cost)}</td>` : ""}</tr>`;
       })
     );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));
+    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
   };
   $("#qq").addEventListener("input", debounce(() => { page = 1; load(); }));
   $("#flt").addEventListener("change", () => { page = 1; load(); });
@@ -190,7 +190,7 @@ export async function renderMoves(app) {
       ["วันที่", "เอกสาร", "ประเภท", "สาขา", "สินค้า", "#เข้า", "#ออก", "#คงเหลือ", "#ทุน/หน่วย", "ผู้ทำ", "หมายเหตุ"],
       r.items.map((m) => `<tr><td>${thDate(m.created)}</td><td>${esc(m.doc_no)}</td><td>${esc(MOVE_TYPES[m.type] || m.type)}</td><td>${esc(m.expand?.branch?.name || "")}</td><td>${esc(m.expand?.product?.name || "")}</td><td class="n">${m.qty > 0 ? fq(m.qty) : ""}</td><td class="n">${m.qty < 0 ? fq(-m.qty) : ""}</td><td class="n">${fq(m.balance_after)}</td><td class="n">${fm(m.unit_cost, 4)}</td><td>${esc(m.expand?.user?.name || "")}</td><td>${esc(m.note)}</td></tr>`)
     );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));
+    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
   };
   $("#pick").addEventListener("click", async () => {
     const p = await pickProduct("");

@@ -1,6 +1,6 @@
 // Reports: sales & profit, stock left, reorder point, removed lines, login times
 import { api, col, q } from "../api.js";
-import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, toast, select } from "../ui.js";
+import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, pagedTable, toast, select } from "../ui.js";
 import { branchSelect } from "../branch.js";
 
 function csvDownload(name, rows) {
@@ -64,8 +64,8 @@ export async function renderStock(app) {
     const qty = bs ? new Map(bs.map((x) => [x.product, x.qty])) : null;
     rows = products.map((p) => ({ ...p, qty: qty ? qty.get(p.id) || 0 : p.stock_qty, value: val.get(p.id) || 0 })).filter((r) => r.qty !== 0);
     const total = rows.reduce((a, r) => a + r.value, 0);
-    $("#list").innerHTML = `<div class="stats"><div class="stat"><span>รายการที่มีสต็อก</span><b>${rows.length}</b></div><div class="stat"><span>มูลค่าสต็อกรวม</span><b>${fm(total)}</b></div></div>` +
-      table(["รหัส", "สินค้า", "#คงเหลือ", "หน่วย", "#มูลค่า"], rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n ${r.qty < 0 ? "low" : ""}">${fq(r.qty)}</td><td>${esc(r.unit)}</td><td class="n">${fm(r.value)}</td></tr>`));
+    pagedTable($("#list"), ["รหัส", "สินค้า", "#คงเหลือ", "หน่วย", "#มูลค่า"], rows.map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n ${r.qty < 0 ? "low" : ""}">${fq(r.qty)}</td><td>${esc(r.unit)}</td><td class="n">${fm(r.value)}</td></tr>`), undefined,
+      `<div class="stats"><div class="stat"><span>รายการที่มีสต็อก</span><b>${rows.length}</b></div><div class="stat"><span>มูลค่าสต็อกรวม</span><b>${fm(total)}</b></div></div>`);
   };
   $("#br").addEventListener("change", () => load().catch((e) => toast(e.message, "err")));
   $("#csv").addEventListener("click", () => csvDownload("stock.csv", [["รหัส", "สินค้า", "คงเหลือ", "หน่วย", "มูลค่า"], ...rows.map((r) => [r.code, r.name, r.qty, r.unit, r.value.toFixed(2)])]));
@@ -85,7 +85,7 @@ export async function renderReorder(app) {
     } else {
       items = (await col("products").all({ filter: "active = true && reorder_point > 0 && stock_qty <= reorder_point", sort: "name", expand: "main_supplier" })).map((p) => ({ ...p, qty: p.stock_qty }));
     }
-    $("#list").innerHTML = table(["รหัส", "สินค้า", "#คงเหลือ", "#จุดสั่งซื้อ", "หน่วย", "ผู้จำหน่ายหลัก"], items.map((p) => `<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n low">${fq(p.qty)}</td><td class="n">${fq(p.reorder_point)}</td><td>${esc(p.unit)}</td><td>${esc(p.expand?.main_supplier?.name || "")}</td></tr>`), "ไม่มีสินค้าต่ำกว่าจุดสั่งซื้อ");
+    pagedTable($("#list"), ["รหัส", "สินค้า", "#คงเหลือ", "#จุดสั่งซื้อ", "หน่วย", "ผู้จำหน่ายหลัก"], items.map((p) => `<tr><td>${esc(p.code)}</td><td>${esc(p.name)}</td><td class="n low">${fq(p.qty)}</td><td class="n">${fq(p.reorder_point)}</td><td>${esc(p.unit)}</td><td>${esc(p.expand?.main_supplier?.name || "")}</td></tr>`), "ไม่มีสินค้าต่ำกว่าจุดสั่งซื้อ");
   };
   $("#br").addEventListener("change", () => load().catch((e) => toast(e.message, "err")));
   await load();
@@ -97,7 +97,8 @@ function rangePage(app, title, loader) {
   app.innerHTML = `<h2>${title}</h2><div class="toolbar"><label>ตั้งแต่<input type="date" id="from" value="${ymd(first)}"></label><label>ถึง<input type="date" id="to" value="${ymd()}"></label><button id="go" class="p">แสดง</button></div><div id="list"></div>`;
   const load = async () => {
     const filter = `created >= ${q(utcStart($("#from").value))} && created < ${q(utcEnd($("#to").value))}`;
-    $("#list").innerHTML = await loader(filter);
+    const r = await loader(filter);
+    pagedTable($("#list"), r.heads, r.rows);
   };
   $("#go").addEventListener("click", () => load().catch((e) => toast(e.message, "err")));
   return load();
@@ -106,11 +107,11 @@ function rangePage(app, title, loader) {
 export const renderRemoved = (app) =>
   rangePage(app, "การลบรายการในหน้าขาย", async (filter) => {
     const items = await col("pos_removed_lines").all({ filter, sort: "-created", expand: "user" });
-    return table(["เวลา", "พนักงาน", "สินค้า", "#จำนวน", "หน่วย", "#ราคา", "#จำนวนเงิน"], items.map((i) => `<tr><td>${thDate(i.created)}</td><td>${esc(i.expand?.user?.name || "")}</td><td>${esc(i.name)}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price)}</td><td class="n">${fm(i.amount)}</td></tr>`));
+    return { heads: ["เวลา", "พนักงาน", "สินค้า", "#จำนวน", "หน่วย", "#ราคา", "#จำนวนเงิน"], rows: items.map((i) => `<tr><td>${thDate(i.created)}</td><td>${esc(i.expand?.user?.name || "")}</td><td>${esc(i.name)}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price)}</td><td class="n">${fm(i.amount)}</td></tr>`) };
   });
 
 export const renderLogins = (app) =>
   rangePage(app, "เวลาเข้าใช้งานโปรแกรม", async (filter) => {
     const items = await col("login_logs").all({ filter, sort: "-created" });
-    return table(["เวลา", "ผู้ใช้", "เครื่อง (IP)", "โปรแกรม"], items.map((i) => `<tr><td>${thDate(i.created)}</td><td>${esc(i.user_name)}</td><td>${esc(i.ip)}</td><td class="mut">${esc(i.agent.slice(0, 80))}</td></tr>`));
+    return { heads: ["เวลา", "ผู้ใช้", "เครื่อง (IP)", "โปรแกรม"], rows: items.map((i) => `<tr><td>${thDate(i.created)}</td><td>${esc(i.user_name)}</td><td>${esc(i.ip)}</td><td class="mut">${esc(i.agent.slice(0, 80))}</td></tr>`) };
   });

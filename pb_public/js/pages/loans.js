@@ -35,7 +35,7 @@ export async function render(app) {
       ),
       "ไม่มีใบยืม"
     );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));
+    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
   };
   $("#st").addEventListener("change", () => { page = 1; load(); });
   $("#br").addEventListener("change", () => { page = 1; load(); });

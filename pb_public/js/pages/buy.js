@@ -143,7 +143,7 @@ export async function renderList(app) {
       ["วันที่", "เลขที่", "บิลผู้จำหน่าย", "ผู้จำหน่าย", "VAT", "#รวม", "จ่ายแล้ว", "สถานะ"],
       r.items.map((p) => `<tr class="click ${p.status === "void" ? "void" : ""}" data-id="${p.id}"><td>${thDate(p.date, false)}</td><td>${esc(p.doc_no)}</td><td>${esc(p.supplier_doc_no)}</td><td>${esc(p.expand?.supplier?.name || "")}</td><td>${esc(label(VAT_TYPES, p.vat_type))}</td><td class="n">${fm(p.total)}</td><td>${p.paid ? "✓" : ""}</td><td>${p.status === "void" ? '<span class="tag void">ยกเลิก</span>' : ""}</td></tr>`)
     );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));
+    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
   };
   $("#go").addEventListener("click", () => { page = 1; load(); });
   $("#list").addEventListener("click", async (e) => {

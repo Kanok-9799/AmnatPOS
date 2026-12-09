@@ -1,6 +1,6 @@
 // Sell View and Sell Item View
 import { api, auth, col, q } from "../api.js";
-import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, pager, dialog, toast, label, PAY_METHODS, VAT_TYPES } from "../ui.js";
+import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, pagedTable, pager, dialog, toast, label, PAY_METHODS, VAT_TYPES } from "../ui.js";
 import { printSale } from "../print.js";
 import { branches, branchSelect, branchName } from "../branch.js";
 
@@ -46,7 +46,7 @@ export async function render(app) {
         (s) => `<tr class="click ${s.status === "void" ? "void" : ""}" data-id="${s.id}"><td>${thDate(s.date)}</td><td>${esc(s.doc_no)}${s.edit_count ? ` <span class="tag">แก้ไข ${s.edit_count}</span>` : ""}</td>${blist.length > 1 ? `<td>${esc(branchName(blist, s.branch))}</td>` : ""}<td>${esc(s.customer_name)}</td><td>${esc(label(PAY_METHODS, s.pay_method))}${s.pay_method === "credit" ? ` ${s.credit_days} วัน` : ""}</td><td>${esc(label(VAT_TYPES, s.vat_type))}</td><td class="n">${fm(s.total)}</td>${auth.isManager ? `<td class="n">${fm(s.profit)}</td>` : ""}<td>${esc(s.expand?.user?.name || "")}</td><td>${s.status === "void" ? '<span class="tag void">ยกเลิก</span>' : s.status === "quote" ? '<span class="tag">ใบเสนอราคา</span>' : s.status === "quote_used" ? '<span class="tag">เสนอราคา: เปิดบิลแล้ว</span>' : s.doc_type === "sale_do" ? '<span class="tag">ใบส่งของ</span>' : ""}</td></tr>`
       )
     );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; load(); }));
+    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
   };
   $("#go").addEventListener("click", () => { page = 1; load().catch((e) => toast(e.message, "err")); });
   $("#list").addEventListener("click", (e) => {
@@ -108,12 +108,13 @@ export async function renderItems(app) {
     if (t) parts.push(`(name ~ ${q(t)} || sale.doc_no ~ ${q(t)} || sale.customer_name ~ ${q(t)})`);
     const items = await col("sale_items").all({ filter: parts.join(" && "), sort: "-created", expand: "sale" });
     const mgr = auth.isManager;
-    $("#list").innerHTML =
-      `<p class="mut">${items.length} รายการ รวม ${fm(items.reduce((a, i) => a + i.amount, 0))} บาท</p>` +
-      table(
-        ["วันที่", "เลขที่บิล", "ลูกค้า", "สินค้า", "#จำนวน", "หน่วย", "#ราคา", "#จำนวนเงิน", ...(mgr ? ["#ทุน (ไม่รวม VAT)"] : [])],
-        items.slice(0, 2000).map((i) => `<tr class="click" data-id="${i.sale}"><td>${thDate(i.expand?.sale?.date)}</td><td>${esc(i.expand?.sale?.doc_no)}</td><td>${esc(i.expand?.sale?.customer_name)}</td><td>${esc(i.name)}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price)}</td><td class="n">${fm(i.amount)}</td>${mgr ? `<td class="n">${fm(i.cost)}</td>` : ""}</tr>`)
-      );
+    pagedTable(
+      $("#list"),
+      ["วันที่", "เลขที่บิล", "ลูกค้า", "สินค้า", "#จำนวน", "หน่วย", "#ราคา", "#จำนวนเงิน", ...(mgr ? ["#ทุน (ไม่รวม VAT)"] : [])],
+      items.map((i) => `<tr class="click" data-id="${i.sale}"><td>${thDate(i.expand?.sale?.date)}</td><td>${esc(i.expand?.sale?.doc_no)}</td><td>${esc(i.expand?.sale?.customer_name)}</td><td>${esc(i.name)}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price)}</td><td class="n">${fm(i.amount)}</td>${mgr ? `<td class="n">${fm(i.cost)}</td>` : ""}</tr>`),
+      undefined,
+      `<p class="mut">${items.length} รายการ รวม ${fm(items.reduce((a, i) => a + i.amount, 0))} บาท</p>`
+    );
   };
   $("#go").addEventListener("click", () => load().catch((e) => toast(e.message, "err")));
   $("#list").addEventListener("click", (e) => {
