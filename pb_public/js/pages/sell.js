@@ -1,0 +1,905 @@
+// Sell screen. Layout and keys follow SabuySoft:
+// yellow Auto Input for barcode/name, F3 qty, F4 customer, F7 hot products, F8 line discount %, F9 save.
+import { api, auth, col, q } from "../api.js";
+import { $, $$, esc, fm, fq, r2, dialog, confirmBox, toast, select, VAT_TYPES, PAY_METHODS } from "../ui.js";
+import { findByCode, loadUnits, pickProduct, pickContact } from "../pick.js";
+import { getSettings, printSale, paper } from "../print.js";
+import { branches, workBranch, branchQty } from "../branch.js";
+
+// ISO date -> value for <input type="datetime-local"> in local time
+const localDT = (iso) => {
+  const d = new Date(String(iso).replace(" ", "T"));
+  const p = (x) => String(x).padStart(2, "0");
+  return isNaN(d) ? "" : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+const DRAFT_KEY = "amnatpos.sell.draft";
+
+export async function render(app) {
+  app.className = "full";
+  const settings = await getSettings();
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const editId = qs.get("edit");
+  const quoteId = qs.get("quote");
+  const cloneId = qs.get("clone"); // Sell View > Clone: a new bill with the same lines
+  const urlMode = ["delivery", "quote"].includes(qs.get("mode")) ? qs.get("mode") : "sale";
+
+  const blank = () => ({
+    mode: "sale", // sale | delivery | quote
+    customer: null,
+    customer_name: "เงินสด",
+    vat_type: settings.default_vat_type || "include",
+    price_level: 1,
+    credit_days: 0,
+    doc_type: "abb",
+    po_no: "",
+    comment: "",
+    discount_pct: 0,
+    discount_cash: 0,
+    charge_pct: 0,
+    bill_tax_id: "", bill_rd_branch: "", bill_address: "", bill_tel: "",
+    ship_address: "", ship_contact: "", ship_tel: "", ship_date: "", ship_note: "",
+    lines: [],
+  });
+  const MODE_OF = (rec) => (rec.status === "quote" ? "quote" : rec.doc_type === "sale_do" ? "delivery" : "sale");
+  // a saved bill or quotation -> sell screen state
+  async function loadDoc(rec) {
+    const items = await col("sale_items").all({ filter: `sale = ${q(rec.id)}`, sort: "line", expand: "product" });
+    const d = {
+      mode: MODE_OF(rec),
+      customer: rec.expand?.customer || null,
+      customer_name: rec.customer_name,
+      vat_type: rec.vat_type,
+      price_level: rec.price_level || 1,
+      credit_days: rec.credit_days,
+      doc_type: rec.doc_type === "sale_iv" ? "iv" : "abb",
+      po_no: rec.po_no,
+      comment: rec.comment,
+      discount_pct: rec.discount_pct,
+      discount_cash: r2(rec.discount_amt - (rec.subtotal * rec.discount_pct) / 100),
+      charge_pct: rec.charge_pct,
+      lines: [],
+    };
+    for (const k of ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_note"]) d[k] = rec[k] || "";
+    d.ship_date = (rec.ship_date || "").slice(0, 10);
+    for (const it of items) {
+      if (it.kind === "text") {
+        d.lines.push({ kind: "text", name: it.name, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: 0, vat: it.vat, note: it.note });
+      } else if (it.expand?.product) {
+        const units = await loadUnits(it.product);
+        d.lines.push({ kind: "product", product: it.expand.product, units, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, note: it.note, dec: !!it.expand.product.allow_decimal || it.qty % 1 !== 0 });
+      }
+    }
+    return d;
+  }
+  let s = blank();
+  let editing = null;
+  let fromQuote = null; // quotation being turned into a bill
+  const canEditBills = auth.can("EditSell"); // and the bill date: ChangeSellDate
+  if (editId) {
+    const rec = await col("sales").get(editId, { expand: "customer" });
+    if (rec.status !== "quote" && !canEditBills) {
+      toast("ไม่มีสิทธิ์แก้ไขบิล", "err");
+    } else {
+      editing = rec;
+      s = await loadDoc(rec);
+    }
+  } else if (quoteId) {
+    fromQuote = await col("sales").get(quoteId, { expand: "customer" });
+    s = await loadDoc(fromQuote);
+    s.mode = urlMode === "quote" ? "sale" : urlMode;
+  } else if (cloneId) {
+    const src = await col("sales").get(cloneId, { expand: "customer" });
+    s = await loadDoc(src);
+    s.mode = urlMode;
+  } else {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      if (d && d.lines?.length) s = Object.assign(blank(), d);
+    } catch {}
+    s.mode = urlMode;
+  }
+
+  const saveDraft = () => {
+    if (!editing && !fromQuote) localStorage.setItem(DRAFT_KEY, JSON.stringify(s));
+  };
+
+  // the bill's branch: an edited bill keeps its own, a new bill uses the branch picked in File > เปลี่ยนสาขา
+  const blist = await branches();
+  const workId = (await workBranch())?.id || "";
+  let sellBranch = (editing && editing.branch) || workId;
+  if (!editing) s.branch = sellBranch;
+  // Company (บริษัท) like SabuySoft: the company name, not the branch name. A branch with its own company
+  // (another legal entity) shows that; "( สำนักงานใหญ่ )" style suffixes are left off as in SabuySoft.
+  const companyOf = (id) => {
+    const own = (blist.find((b) => b.id === id)?.company_name || "").replace(/\s*\([^()]*\)\s*$/, "").trim();
+    return own || settings.company_name || "";
+  };
+
+  // SabuySoft layout: tabs Detail 1/2/3, pink header, yellow Auto Input, colored grid, buttons, black total + summary panel
+  const showCost = auth.can("CanViewCost"); // ราคาซื้อล่าสุด column: Access Level Can View Cost
+  app.innerHTML = `<div class="sell ss">
+    <div class="tabsbar">
+      <div class="tabs" role="tablist">
+        <button type="button" data-tab="1" class="on">Detail 1</button>
+        <button type="button" data-tab="2">Detail 2</button>
+        <button type="button" data-tab="3">Detail 3 (ส่งออก)</button>
+      </div>
+      <button type="button" id="hotBtn" class="hotbtn">[F7] Show<br>Hot Product</button>
+    </div>
+    <div class="panes">
+      <div class="head pane" data-pane="1">
+        <button type="button" id="custCodeBtn" class="custcode">[F4] Barcode<br>ลูกค้า</button>
+        <button type="button" id="custBtn" class="custbtn">Customer</button>
+        <div class="c-name"><div class="lbrow"><label>ลูกค้า</label><input id="point" value="0.00 Point" disabled></div><input id="cust" class="blue"></div>
+        <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
+          <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
+        <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${auth.can("ChangeSellDate") ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
+        <div class="c-shop"><label>Company (บริษัท)</label><select id="shop" title="เปลี่ยนสาขาได้ที่เมนู File > เปลี่ยนสาขา"><option>${esc(companyOf(sellBranch))}</option></select></div>
+        <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
+        <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
+        <div class="c-cr"><label>Credit (วัน)</label><input id="credit" type="number" min="0" class="n" value="${s.credit_days}"></div>
+        <div class="c-pt"><label>Price Type (ราคาขาย)</label><select id="lvl">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">ราคาขาย ${n}</option>`).join("")}</select></div>
+        <div class="c-po"><label>PO (เลขที่ PO)</label><input id="po" value="${esc(s.po_no)}"></div>
+        <div class="c-cm"><label>Comment (หมายเหตุ)</label><input id="comment" value="${esc(s.comment)}"></div>
+        <div class="c-id"><label>ID</label><input id="recid" class="n pinkbox" disabled value="${editing ? editing.legacy_id || 0 : 0}"></div>
+        <div class="c-dn"><label>Doc No.</label><input id="refdoc" class="n pinkbox" disabled value="${fromQuote ? esc(fromQuote.doc_no) : editing?.from_quote ? "" : 0}"></div>
+      </div>
+      <div class="head pane d2" data-pane="2" hidden>
+        <div class="w2"><label>ชื่อลูกค้าบนบิล</label><input id="d2name"></div>
+        <div><label>เลขประจำตัวผู้เสียภาษี</label><input id="bill_tax_id" maxlength="20"></div>
+        <div><label>สาขา (สนญ./สาขาที่)</label><input id="bill_rd_branch" placeholder="สำนักงานใหญ่"></div>
+        <div><label>โทร</label><input id="bill_tel"></div>
+        <div class="w5"><label>ที่อยู่ (พิมพ์บนใบกำกับภาษี)</label><input id="bill_address"></div>
+      </div>
+      <div class="head pane d3" data-pane="3" hidden>
+        <div class="w2"><label>ที่อยู่ส่งของที่บันทึกไว้</label><select id="shipPick"><option value="">— เลือกจากที่อยู่ลูกค้า —</option></select></div>
+        <div><label>วันที่ส่ง</label><input id="ship_date" type="date"></div>
+        <div><label>ผู้ติดต่อ</label><input id="ship_contact"></div>
+        <div><label>โทร</label><input id="ship_tel"></div>
+        <div class="w3"><label>สถานที่ส่ง</label><input id="ship_address"></div>
+        <div class="w2"><label>หมายเหตุการส่ง (ทะเบียนรถ/คนขับ)</label><input id="ship_note"></div>
+      </div>
+    </div>
+    <div class="scan">
+      <span>Product (รายการสินค้า)</span>
+      <b>2] Auto Input =&gt;</b>
+      <input id="auto" class="auto" autocomplete="off" title="สแกนบาร์โค้ด หรือพิมพ์ชื่อ/รหัสสินค้า แล้ว Enter (พิมพ์ 5*รหัส = 5 ชิ้น)">
+      <button type="button" id="qtyBtn" class="brown">x [F3]จำนวน</button>
+      <input id="qty" class="qty n" type="number" step="any" value="1">
+      <button type="button" id="ldiscBtn" class="brown">[F8]ส่วนลด</button>
+      <input id="ldisc" class="qty n" type="number" step="any" min="0" max="100" value="0"><span>%</span>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="lines"><table><thead><tr>
+      <th>ลำดับ</th><th>ID</th><th>รหัสสินค้า</th><th>Barcode</th><th>ชื่อสินค้า</th><th class="n">จำนวนขาย</th><th>หน่วย</th>
+      <th class="n">ราคาก่อนลด</th><th class="n">ส่วนลด %</th><th class="n">ราคาหลังลด</th><th class="n">จำนวนเงิน</th><th>หมายเหตุ</th>
+      <th>จำนวนเป็นทศนิยมได้</th><th class="n">Stock</th>${showCost ? '<th class="n">ราคาซื้อล่าสุด ก่อน Vat</th>' : ""}
+    </tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="bottom">
+      <div class="left">
+        <div class="btnrow">
+          <button type="button" id="addBtn" class="ic"><i class="g">+</i> Add (เพิ่มสินค้า)</button>
+          <button type="button" id="addText" class="ic"><i class="g">+</i> Add Service</button>
+          <button type="button" id="editBtn" class="ic"><i>✎</i> Edit</button>
+          <button type="button" id="delBtn" class="ic"><i class="r">✕</i> Delete</button>
+          <span class="box" id="units">0 Unit</span>
+          <span class="box">0 Point</span>
+          <span class="sp"></span>
+          <button type="button" id="plusBtn" class="pm">+</button>
+          <button type="button" id="minusBtn" class="pm">-</button>
+        </div>
+        <div class="btnrow">
+          <button type="button" id="importBtn" class="ic"><i class="g">+</i> Import (นำเข้า)</button>
+          <button type="button" id="refreshBtn" class="orange">Refresh Stock</button>
+          <button type="button" id="lastPrice" class="pinkbtn">Last Sell Price</button>
+          <div class="status" id="status"></div>
+        </div>
+        <div class="qbanner" id="qbanner" hidden>Quotation (เสนอราคา)</div>
+        <div class="bigtotal" id="big">0.00</div>
+      </div>
+      <div class="right">
+        <div class="sum">
+          <span class="k">F11</span><span class="lb off">ลด Point</span><input value="0.00" disabled class="n blue"><span>Point</span><span class="v">0.00</span>
+          <span class="k"></span><span class="lb off w3">ส่วนลด Promotion</span><span class="v">0.00</span>
+          <span class="k"></span><span class="w3 c">จำนวนเงิน</span><span class="v" id="t_sub">0.00</span>
+          <span class="k">F10</span><span class="lb off w3">ส่วนลด Coupon</span><span class="v">0.00</span>
+          <span class="k">9)</span><span class="lb mag">ส่วนลด %</span><input id="dpct" class="n" type="number" step="any" min="0" max="100" value="${s.discount_pct}"><span>%</span><span class="v" id="t_dpct">0.00</span>
+          <span class="k">0)</span><span class="lb mag">ส่วนลด เงินสด</span><input id="dcash" class="n" type="number" step="any" min="0" value="${s.discount_cash}"><span></span><span class="v" id="t_dcash">0.00</span>
+          <span class="k"></span><span>Service Charge</span><input id="cpct" class="n" type="number" step="any" min="0" value="${s.charge_pct}"><span>%</span><span class="v" id="t_chg">0.00</span>
+          <span class="k"></span><span class="c">รวมเป็นเงิน</span><button type="button" id="detailBtn" class="detail w2">Detail ...</button><span class="v" id="t_bv">0.00</span>
+          <span class="k">Z)</span><span>VAT</span><input id="t_rate" class="n" disabled><span>%</span><span class="v" id="t_vat">0.00</span>
+          <span class="grandlb">รวมทั้งสิ้น</span><div class="grand" id="t_total">0.00</div>
+        </div>
+        <div class="btns"><button type="button" id="saveBtn" class="okbtn">[F9] OK (Save)</button><button type="button" id="cancelBtn" class="cancelbtn">Cancel</button></div>
+      </div>
+    </div>
+  </div>`;
+
+  const rowsEl = $("#rows");
+  const autoEl = $("#auto");
+  const qtyEl = $("#qty");
+
+  const priceFor = (line) => {
+    const lvl = s.price_level;
+    const src = line.unit && line.unit !== line.product.unit ? line.units.find((u) => u.name === line.unit) : line.product;
+    if (!src) return 0;
+    return src["price" + lvl] || src.price1 || 0;
+  };
+  const factorOf = (line) => {
+    if (line.kind !== "product" || !line.unit || line.unit === line.product.unit) return 1;
+    return line.units.find((u) => u.name === line.unit)?.factor || 1;
+  };
+  const lineCalc = (l) => {
+    const price = l.price * (1 - (Number(l.disc_pct) || 0) / 100);
+    return { price, amount: r2(l.qty * price) };
+  };
+
+  function totals() {
+    const lines = s.lines.map((l) => ({ amount: lineCalc(l).amount, vat: l.kind === "text" ? l.vat !== false : l.product.vat }));
+    const subtotal = r2(lines.reduce((a, l) => a + l.amount, 0));
+    const vatableLines = r2(lines.filter((l) => l.vat).reduce((a, l) => a + l.amount, 0));
+    const discount = r2((subtotal * (Number(s.discount_pct) || 0)) / 100 + (Number(s.discount_cash) || 0));
+    const after = r2(subtotal - discount);
+    const charge = r2((after * (Number(s.charge_pct) || 0)) / 100);
+    const gross = r2(after + charge);
+    const vatable = subtotal ? r2((vatableLines * gross) / subtotal) : 0;
+    const rate = settings.vat_rate ?? 7;
+    let vat = 0, before = gross, total = gross;
+    if (s.vat_type === "exclude") { vat = r2((vatable * rate) / 100); total = r2(gross + vat); }
+    else if (s.vat_type === "include") { vat = r2((vatable * rate) / (100 + rate)); before = r2(gross - vat); }
+    const dpctAmt = r2((subtotal * (Number(s.discount_pct) || 0)) / 100);
+    return { subtotal, discount, dpctAmt, dcash: r2(Number(s.discount_cash) || 0), charge, before, vat, total, rate };
+  }
+
+  function paintTotals() {
+    const t = totals();
+    $("#t_sub").textContent = fm(t.subtotal);
+    $("#t_dpct").textContent = fm(t.dpctAmt);
+    $("#t_dcash").textContent = fm(t.dcash);
+    $("#t_chg").textContent = fm(t.charge);
+    $("#t_bv").textContent = fm(t.before);
+    $("#t_vat").textContent = fm(t.vat);
+    $("#t_rate").value = s.vat_type === "none" ? "0.00" : fm(t.rate);
+    $("#t_total").textContent = fm(t.total);
+    $("#big").textContent = fm(t.total);
+    $("#count").textContent = `${s.lines.length} รายการ`;
+    $("#units").textContent = `${fq(s.lines.reduce((a, l) => a + (Number(l.qty) || 0), 0))} Unit`;
+    saveDraft();
+  }
+
+  let selIdx = -1; // selected grid row (Edit, Delete, +, -)
+  const unitOf = (l) => (l.kind === "product" && l.unit !== l.product.unit ? l.units.find((u) => u.name === l.unit) : null);
+  function paintRows(focusIndex) {
+    if (selIdx >= s.lines.length) selIdx = s.lines.length - 1;
+    rowsEl.innerHTML = s.lines
+      .map((l, i) => {
+        const c = lineCalc(l);
+        const isP = l.kind === "product";
+        const u = unitOf(l);
+        const unitSel = isP
+          ? `<select data-f="unit" data-i="${i}">${[{ name: l.product.unit, factor: 1 }, ...l.units]
+              .map((x) => `<option ${x.name === l.unit ? "selected" : ""}>${esc(x.name)}</option>`)
+              .join("")}</select>`
+          : `<input data-f="unit" data-i="${i}" value="${esc(l.unit || "")}" style="width:70px">`;
+        const stock = isP ? (l.product.branch_qty ?? l.product.stock_qty) / factorOf(l) : null;
+        const cost = isP ? (l.product.last_buy_cost || 0) * factorOf(l) : null;
+        return `<tr data-row="${i}" class="${i === selIdx ? "sel" : ""}">
+          <td class="n">${i + 1}</td>
+          <td class="n">${isP && l.product.legacy_pn ? l.product.legacy_pn.toLocaleString("en-US") : ""}</td>
+          <td>${isP ? esc(l.product.code || "") : ""}</td>
+          <td>${isP ? esc((u && u.barcode) || l.product.barcode || "") : ""}</td>
+          <td class="nm">${isP ? esc(l.product.name) : `<input data-f="name" data-i="${i}" value="${esc(l.name)}">`}</td>
+          <td class="n"><input type="number" step="${l.dec ? "any" : "1"}" min="0" data-f="qty" data-i="${i}" value="${Number(l.qty).toFixed(2)}" style="width:80px"></td>
+          <td>${unitSel}</td>
+          <td class="n"><input type="number" step="any" min="0" data-f="price" data-i="${i}" value="${Number(l.price).toFixed(2)}" style="width:90px"></td>
+          <td class="n disc"><input type="number" step="any" min="0" max="100" data-f="disc_pct" data-i="${i}" value="${Number(l.disc_pct || 0).toFixed(2)}" style="width:64px" ${isP ? "" : "disabled"}></td>
+          <td class="n after">${fm(c.price)}</td>
+          <td class="n amt">${fm(c.amount)}</td>
+          <td><input data-f="note" data-i="${i}" value="${esc(l.note || "")}" style="width:110px"></td>
+          <td class="c">${isP ? `<input type="checkbox" data-f="dec" data-i="${i}" ${l.dec ? "checked" : ""}>` : ""}</td>
+          <td class="n stk ${isP && stock < l.qty ? "low" : ""}">${isP ? fm(stock) : ""}</td>
+          ${showCost ? `<td class="n">${isP ? fm(cost) : ""}</td>` : ""}</tr>`;
+      })
+      .join("");
+    paintTotals();
+    if (focusIndex !== undefined) rowsEl.querySelector(`[data-i="${focusIndex}"][data-f="qty"]`)?.focus();
+  }
+  const status = (text) => ($("#status").textContent = text);
+  function selectRow(i) {
+    selIdx = i;
+    rowsEl.querySelectorAll("tr").forEach((tr) => tr.classList.toggle("sel", +tr.dataset.row === i));
+  }
+  const lineText = (l) => `${l.kind === "product" ? l.product.name : l.name} x ${fm(l.qty)} ${l.unit || ""}`;
+
+  async function addProduct(product, unit, qty) {
+    const [units, bq] = await Promise.all([loadUnits(product.id), sellBranch ? branchQty(product.id, sellBranch) : Promise.resolve(product.stock_qty)]);
+    product.branch_qty = bq;
+    const unitName = unit ? unit.name : product.unit;
+    // same product + unit already on the bill: add qty (like the old program)
+    const same = s.lines.find((l) => l.kind === "product" && l.product.id === product.id && l.unit === unitName);
+    const ldisc = Number($("#ldisc").value) || 0;
+    if (!product.allow_decimal && qty % 1 !== 0) toast(`${product.name} ตั้งไว้ว่าขายเป็นทศนิยมไม่ได้ ติ๊ก "จำนวนเป็นทศนิยมได้" ในบรรทัดถ้าจะขายเศษ`, "err");
+    if (same) {
+      same.qty = r2(Number(same.qty) + qty);
+      if (ldisc) same.disc_pct = ldisc;
+      selIdx = s.lines.indexOf(same);
+    } else {
+      const line = { kind: "product", product, units, unit: unitName, qty, price: 0, disc_pct: ldisc, note: "", dec: !!product.allow_decimal || qty % 1 !== 0 };
+      line.price = priceFor(line);
+      s.lines.push(line);
+      selIdx = s.lines.length - 1;
+      if (!line.price) toast(`${product.name} ยังไม่ได้ตั้งราคาขาย ${s.price_level}`, "err");
+    }
+    $("#ldisc").value = 0;
+    status(`เพิ่มสินค้า ->${product.name} x ${fm(qty)} ${unitName}`);
+    paintRows();
+    rowsEl.parentElement.scrollTop = rowsEl.parentElement.scrollHeight;
+  }
+
+  async function onAuto() {
+    let text = autoEl.value.trim();
+    if (!text) return;
+    let qty = Number(qtyEl.value) || 1;
+    // "5*8850001" = 5 pieces of that barcode
+    const m = text.match(/^(\d+(?:\.\d+)?)\s*[*xX]\s*(.+)$/);
+    if (m) {
+      qty = Number(m[1]);
+      text = m[2];
+    }
+    autoEl.value = "";
+    const hit = await findByCode(text);
+    if (hit) {
+      await addProduct(hit.product, hit.unit, qty);
+    } else {
+      const p = await pickProduct(text);
+      if (p) await addProduct(p, null, qty);
+    }
+    qtyEl.value = 1;
+    autoEl.focus();
+  }
+
+  async function logRemoved(lines) {
+    for (const l of lines) {
+      if (l.kind !== "product") continue;
+      const c = lineCalc(l);
+      col("pos_removed_lines")
+        .create({ user: auth.user.id, branch: auth.user.branch, product: l.product.id, name: l.product.name, unit: l.unit, qty: l.qty, price: c.price, amount: c.amount })
+        .catch(() => {});
+    }
+  }
+
+  async function chooseCustomer() {
+    const c = await pickContact("customers", "เลือกลูกค้า");
+    if (!c) return;
+    setCustomer(c);
+  }
+  function setCustomer(c) {
+    s.customer = c;
+    s.customer_name = c ? c.name : "เงินสด";
+    if (c) {
+      s.price_level = c.price_level || 1;
+      s.credit_days = c.credit_days || 0;
+      if (c.discount_pct) s.discount_pct = c.discount_pct;
+      if (c.tax_id) s.doc_type = "iv";
+    } else {
+      s.price_level = 1;
+      s.credit_days = 0;
+    }
+    s.bill_tax_id = c?.tax_id || "";
+    s.bill_rd_branch = c?.tax_id ? c.rd_branch || "สำนักงานใหญ่" : "";
+    s.bill_address = c ? [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ") : "";
+    s.bill_tel = c ? c.tel || c.mobile || "" : "";
+    s.ship_address = ""; s.ship_contact = ""; s.ship_tel = "";
+    $("#cust").value = s.customer_name;
+    $("#lvl").value = s.price_level;
+    $("#credit").value = s.credit_days;
+    $("#dpct").value = s.discount_pct;
+    paintDetails();
+    loadShipAddrs();
+    status(c ? `ลูกค้า -> ${c.name}` : "ลูกค้าเงินสด");
+    repriceAll();
+  }
+  // Detail 2 / Detail 3 fields <-> state
+  const DETAIL = ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_date", "ship_note"];
+  function paintDetails() {
+    for (const k of DETAIL) $("#" + k).value = s[k] || "";
+    $("#d2name").value = s.customer_name;
+  }
+  let shipAddrs = [];
+  async function loadShipAddrs() {
+    shipAddrs = s.customer ? await col("customer_addresses").all({ filter: `customer = ${q(s.customer.id)} && active = true`, sort: "-use_default,legacy_id" }).catch(() => []) : [];
+    $("#shipPick").innerHTML = `<option value="">${shipAddrs.length ? "— เลือกจากที่อยู่ลูกค้า —" : "— ลูกค้านี้ไม่มีที่อยู่ส่งของที่บันทึกไว้ —"}</option>` + shipAddrs.map((a, i) => `<option value="${i}">${esc(a.label || a.address)}</option>`).join("");
+  }
+  // [F4] Barcode ลูกค้า: scan or type the customer's barcode / code
+  async function customerByCode() {
+    const c = await dialog({
+      title: "[F4] Barcode ลูกค้า",
+      body: `<label>สแกนบาร์โค้ด หรือพิมพ์รหัสลูกค้า<input id="ccode" required autofocus autocomplete="off"></label>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ตกลง", cls: "p", submit: true }],
+      async onSubmit(dlg) {
+        const v = $("#ccode", dlg).value.trim();
+        const hit = await col("customers").first(`active = true && (barcode = ${q(v)} || code = ${q(v)})`);
+        if (!hit) { toast("ไม่พบลูกค้ารหัสนี้", "err"); return false; }
+        return hit;
+      },
+    });
+    if (c) setCustomer(c);
+    autoEl.focus();
+  }
+  function repriceAll() {
+    s.lines.forEach((l) => {
+      if (l.kind === "product") l.price = priceFor(l);
+    });
+    paintRows();
+  }
+
+  async function hotProducts() {
+    const hot = await col("products").list({ filter: "active = true && hot = true", sort: "name", perPage: 100, skipTotal: 1 });
+    if (!hot.items.length) return toast("ยังไม่ได้ตั้งสินค้าขายดี (ติ๊ก 'สินค้าขายดี' ในหน้าข้อมูลสินค้า)");
+    let chosen = null;
+    await dialog({
+      title: "สินค้าขายดี",
+      wide: true,
+      body: `<div class="hot">${hot.items.map((p, i) => `<button type="button" data-i="${i}">${esc(p.name)}<br><b>${fm(p.price1)}</b></button>`).join("")}</div>`,
+      onOpen(dlg) {
+        dlg.querySelector(".hot").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-i]");
+          if (b) {
+            chosen = hot.items[+b.dataset.i];
+            dlg.querySelector(".dlg-btns button").click();
+          }
+        });
+      },
+    });
+    if (chosen) await addProduct(chosen, null, Number(qtyEl.value) || 1);
+    autoEl.focus();
+  }
+
+  async function lastPrice() {
+    const l = s.lines[selIdx] || s.lines[s.lines.length - 1];
+    if (!l || l.kind !== "product") return toast("เลือกบรรทัดสินค้าก่อน แล้วกด Last Sell Price");
+    const filter = `product = ${q(l.product.id)} && sale.status = "active"` + (s.customer ? ` && sale.customer = ${q(s.customer.id)}` : "");
+    const r = await col("sale_items").list({ filter, sort: "-created", perPage: 10, skipTotal: 1, expand: "sale" });
+    await dialog({
+      title: `ราคาขายล่าสุด: ${l.product.name}${s.customer ? " ให้ " + s.customer.name : ""}`,
+      wide: true,
+      body: r.items.length
+        ? `<table><tr><th>วันที่</th><th>บิล</th><th>ลูกค้า</th><th class="n">จำนวน</th><th>หน่วย</th><th class="n">ราคา</th></tr>${r.items
+            .map((i) => `<tr><td>${esc((i.expand?.sale?.date || "").slice(0, 10))}</td><td>${esc(i.expand?.sale?.doc_no)}</td><td>${esc(i.expand?.sale?.customer_name)}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price)}</td></tr>`)
+            .join("")}</table>`
+        : "<p>ยังไม่เคยขาย</p>",
+    });
+  }
+
+  // Add Service: pick from Data > Service (บริการ), price by the bill's price level; the amount can be changed
+  async function addText() {
+    const svcs = await col("services").all({ filter: "active = true", sort: "legacy_id,name" }).catch(() => []);
+    const lvl = s.price_level || 1;
+    const r = await dialog({
+      title: "Add Service (เพิ่มบริการ)",
+      body: `<label>บริการ<select name="svc"><option value="">- พิมพ์เอง -</option>${svcs.map((v, i) => `<option value="${i}">${esc(v.name)}${v["price" + lvl] ? ` (${fm(v["price" + lvl])})` : ""}</option>`).join("")}</select></label>
+        <label>รายการ<input name="name" required autofocus></label><div class="g2"><label>จำนวนเงิน<input name="price" type="number" step="any" min="0" required></label><label class="chk" style="align-self:end"><input name="vat" type="checkbox" checked> คิด VAT</label></div>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "เพิ่ม", value: "ok", cls: "p", submit: true }],
+      onOpen(dlg) {
+        $("[name=svc]", dlg).addEventListener("change", (e) => {
+          const v = svcs[e.target.value];
+          if (!v) return;
+          $("[name=name]", dlg).value = v.name;
+          $("[name=price]", dlg).value = v["price" + lvl] || "";
+          $("[name=price]", dlg).focus();
+        });
+      },
+      onSubmit: (dlg) => ({ name: $("[name=name]", dlg).value.trim(), price: Number($("[name=price]", dlg).value), vat: $("[name=vat]", dlg).checked }),
+    });
+    if (r) {
+      s.lines.push({ kind: "text", name: r.name, unit: "", qty: 1, price: r.price, disc_pct: 0, vat: r.vat, note: "" });
+      selIdx = s.lines.length - 1;
+      status(`เพิ่มบริการ ->${r.name} ${fm(r.price)}`);
+      paintRows();
+    }
+  }
+
+  async function save() {
+    if (!s.lines.length) return toast("ยังไม่มีรายการสินค้า", "err");
+    const bad = s.lines.find((l) => !(Number(l.qty) > 0));
+    if (bad) return toast("จำนวนต้องมากกว่า 0", "err");
+    const frac = s.lines.find((l) => l.kind === "product" && !l.dec && Number(l.qty) % 1 !== 0);
+    if (frac) return toast(`${frac.product.name}: จำนวนเป็นเศษ ติ๊ก "จำนวนเป็นทศนิยมได้" ก่อน`, "err");
+    const t = totals();
+    const docBody = () => ({
+      mode: s.mode,
+      from_quote: fromQuote?.id,
+      branch: sellBranch,
+      customer: s.customer?.id || "",
+      customer_name: s.customer_name,
+      vat_type: s.vat_type,
+      price_level: s.price_level,
+      credit_days: s.credit_days,
+      doc_type: s.bill_tax_id ? "iv" : "abb", // full tax invoice when the bill carries a tax id
+      po_no: s.po_no,
+      comment: s.comment,
+      discount_pct: s.discount_pct,
+      discount_cash: s.discount_cash,
+      charge_pct: s.charge_pct,
+      ...Object.fromEntries(DETAIL.map((k) => [k, s[k] || ""])),
+      ship_date: s.ship_date ? new Date(s.ship_date + "T00:00:00").toISOString() : "",
+      replaces: editing?.id,
+      doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
+      date: auth.can("ChangeSellDate") && dateTouched && $("#billdate").value ? new Date($("#billdate").value).toISOString() : undefined,
+      lines: s.lines.map((l) =>
+        l.kind === "text"
+          ? { kind: "text", name: l.name, unit: l.unit, qty: Number(l.qty), price: Number(l.price), vat: l.vat !== false, note: l.note }
+          : { kind: "product", product: l.product.id, unit: l.unit, qty: Number(l.qty), price: Number(l.price), disc_pct: Number(l.disc_pct) || 0, note: l.note }
+      ),
+    });
+    if (s.mode === "delivery" && !s.customer && (!s.customer_name || s.customer_name === "เงินสด")) return toast("ใบส่งของต้องเลือกลูกค้า (F4)", "err");
+    if (s.mode === "quote") {
+      const qr = await dialog({
+        title: `บันทึกใบเสนอราคา ${fm(t.total)} บาท`,
+        body: `<label>ยืนราคา (วัน)<input id="vd" type="number" min="1" value="${(editing || fromQuote)?.quote_days || 30}" autofocus></label>
+          <label>Contact Name (ชื่อผู้ติดต่อ)<input id="ctn" value="${esc((editing || fromQuote)?.contact_name || "")}"></label>
+          ${select("พิมพ์", "print", [["quote", "ใบเสนอราคา A4"], ["none", "ไม่พิมพ์"]], "quote", 'id="pr"')}`,
+        buttons: [{ label: "กลับไปแก้ไข", value: null }, { label: "บันทึก", value: "ok", cls: "p", submit: true }],
+        onSubmit: async (dlg) => {
+          const res = await api("/pos/sales", { method: "POST", body: { ...docBody(), valid_days: Number($("#vd", dlg).value) || 30, contact_name: $("#ctn", dlg).value.trim() } });
+          return { res, print: $("#pr", dlg).value };
+        },
+      });
+      if (!qr) return autoEl.focus();
+      toast(`บันทึกใบเสนอราคา ${qr.res.doc_no} แล้ว`, "ok");
+      if (qr.print !== "none") await printSale(qr.res.id, "invoice");
+      return afterSave();
+    }
+    const delivery = s.mode === "delivery";
+    const pay = await dialog({
+      title: `รับชำระเงิน ${fm(t.total)} บาท`,
+      body: `${select("วิธีชำระ", "pay_method", PAY_METHODS, s.credit_days || delivery ? "credit" : "cash", 'id="pm"')}
+        <label>รับเงิน<input id="recv" type="number" step="any" min="0" value="${t.total}" style="font-size:28px" autofocus></label>
+        <div style="font-size:24px">เงินทอน <b id="chg">0.00</b></div>
+        <div class="g2">${select("พิมพ์", "print", [["receipt", "ใบเสร็จ (เครื่องพิมพ์สลิป)"], ["invoice", "ใบกำกับภาษี A4"], ["none", "ไม่พิมพ์"]], s.doc_type === "iv" || delivery ? "invoice" : "receipt", 'id="pr"')}
+        ${select("ขนาดสลิป", "paper", [["80", "80 มม."], ["58", "58 มม."]], paper.get(), 'id="pp"')}</div>`,
+      buttons: [{ label: "กลับไปแก้ไข", value: null }, { label: "บันทึก (Enter)", value: "ok", cls: "p", submit: true }],
+      onOpen(dlg) {
+        const upd = () => {
+          const cash = $("#pm", dlg).value === "cash";
+          $("#recv", dlg).disabled = !cash;
+          $("#chg", dlg).textContent = cash ? fm(Number($("#recv", dlg).value) - t.total) : "-";
+        };
+        $("#recv", dlg).addEventListener("input", upd);
+        $("#pm", dlg).addEventListener("change", upd);
+        upd();
+      },
+      onSubmit: async (dlg) => {
+        const pay_method = $("#pm", dlg).value;
+        const cash_received = Number($("#recv", dlg).value);
+        if (pay_method === "cash" && cash_received < t.total) {
+          toast("รับเงินน้อยกว่ายอดรวม", "err");
+          return false;
+        }
+        paper.set($("#pp", dlg).value);
+        const body = { ...docBody(), pay_method, cash_received };
+        const res = await api("/pos/sales", { method: "POST", body });
+        return { res, print: $("#pr", dlg).value };
+      },
+    });
+    if (!pay) return autoEl.focus();
+    toast(`บันทึกบิล ${pay.res.doc_no} แล้ว${pay.res.change ? " เงินทอน " + fm(pay.res.change) : ""}`, "ok");
+    if (pay.print !== "none") await printSale(pay.res.id, pay.print);
+    afterSave();
+  }
+
+  function afterSave() {
+    localStorage.removeItem(DRAFT_KEY);
+    if (fromQuote) {
+      location.hash = "#/sell";
+      return;
+    }
+    if (editing) {
+      location.hash = "#/sales";
+      return;
+    }
+    s = Object.assign(blank(), { mode: s.mode }); // keep making the same kind of document
+    $("#autono").checked = true;
+    $("#docno").disabled = true;
+    $("#docno").value = "";
+    resetHeader();
+    paintRows();
+    autoEl.focus();
+  }
+
+  function resetHeader() {
+    $("#cust").value = s.customer_name;
+    paintVat();
+    paintMode();
+    $("#lvl").value = s.price_level;
+    $("#credit").value = s.credit_days;
+    $("#po").value = s.po_no;
+    $("#comment").value = s.comment;
+    $("#dpct").value = s.discount_pct;
+    $("#dcash").value = s.discount_cash;
+    $("#cpct").value = s.charge_pct;
+    if (!editing) { dateTouched = false; $("#billdate").value = localDT(new Date().toISOString()); }
+    paintDetails();
+    loadShipAddrs();
+    status("");
+    paintMode();
+    if (!editing) s.branch = sellBranch = workId;
+    applyShop();
+  }
+
+  // ---------- events ----------
+  autoEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      onAuto().catch((err) => toast(err.message, "err"));
+    }
+  });
+  qtyEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      autoEl.focus();
+    }
+  });
+  rowsEl.addEventListener("change", (e) => {
+    const el = e.target;
+    const i = el.dataset.i;
+    if (i === undefined) return;
+    const l = s.lines[+i];
+    const f = el.dataset.f;
+    if (["qty", "price", "disc_pct"].includes(f)) l[f] = Number(el.value) || 0;
+    else if (f === "dec") l.dec = el.checked;
+    else l[f] = el.value;
+    if (f === "qty" && !l.dec && l.qty % 1 !== 0) toast("บรรทัดนี้ขายเป็นทศนิยมไม่ได้ ติ๊ก \"จำนวนเป็นทศนิยมได้\" ก่อน", "err");
+    selIdx = +i;
+    if (f === "unit" && l.kind === "product") l.price = priceFor(l);
+    if (f === "price" && l.kind === "product") {
+      const src = l.unit !== l.product.unit ? l.units.find((u) => u.name === l.unit) : l.product;
+      if (src?.min_price && l.price < src.min_price) toast(`ต่ำกว่าราคาขั้นต่ำ ${fm(src.min_price)}`, "err");
+    }
+    paintRows();
+  });
+  rowsEl.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-row]");
+    if (tr) selectRow(+tr.dataset.row);
+  });
+  rowsEl.addEventListener("focusin", (e) => {
+    const tr = e.target.closest("tr[data-row]");
+    if (tr) selectRow(+tr.dataset.row);
+  });
+  const needSel = () => {
+    if (s.lines[selIdx]) return s.lines[selIdx];
+    toast("คลิกเลือกบรรทัดก่อน", "err");
+    return null;
+  };
+  function deleteSel() {
+    const l = needSel();
+    if (!l) return;
+    s.lines.splice(selIdx, 1);
+    logRemoved([l]);
+    status(`ลบรายการ ->${lineText(l)}`);
+    paintRows();
+  }
+  function stepQty(d) {
+    const l = needSel();
+    if (!l) return;
+    l.qty = r2(Math.max(0, Number(l.qty) + d));
+    if (!l.qty) return deleteSel();
+    status(`${d > 0 ? "เพิ่ม" : "ลด"}จำนวน ->${lineText(l)}`);
+    paintRows();
+  }
+  async function editSel() {
+    const l = needSel();
+    if (!l) return;
+    const i = selIdx;
+    const r = await dialog({
+      title: `Edit: ${l.kind === "product" ? l.product.name : l.name}`,
+      body: `<div class="g2"><label>จำนวนขาย<input name="qty" type="number" step="any" min="0" value="${l.qty}" autofocus></label>
+        <label>ราคาก่อนลด<input name="price" type="number" step="any" min="0" value="${l.price}"></label>
+        <label>ส่วนลด %<input name="disc_pct" type="number" step="any" min="0" max="100" value="${l.disc_pct || 0}" ${l.kind === "product" ? "" : "disabled"}></label>
+        <label>หมายเหตุ<input name="note" value="${esc(l.note || "")}"></label></div>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ตกลง", cls: "p", submit: true }],
+      onSubmit: (dlg) => ({ qty: Number($("[name=qty]", dlg).value) || 0, price: Number($("[name=price]", dlg).value) || 0, disc_pct: Number($("[name=disc_pct]", dlg).value) || 0, note: $("[name=note]", dlg).value }),
+    });
+    if (!r) return;
+    Object.assign(l, r);
+    status(`แก้ไข ->${lineText(l)}`);
+    paintRows(i);
+  }
+  async function refreshStock() {
+    const ps = s.lines.filter((l) => l.kind === "product");
+    await Promise.all(ps.map(async (l) => {
+      const [fresh, bq] = await Promise.all([col("products").get(l.product.id), branchQty(l.product.id, sellBranch)]);
+      l.product = Object.assign(fresh, { branch_qty: bq });
+    }));
+    status(`Refresh Stock -> ${ps.length} รายการ`);
+    paintRows();
+  }
+  $("#custBtn").addEventListener("click", chooseCustomer);
+  $("#custCodeBtn").addEventListener("click", customerByCode);
+  // a walk-in customer's name can be typed (for a tax invoice); a chosen customer keeps the record's name
+  for (const id of ["cust", "d2name"]) {
+    $("#" + id).addEventListener("change", (e) => {
+      if (s.customer && e.target.value.trim() !== s.customer.name) setCustomer(null);
+      s.customer_name = e.target.value.trim() || "เงินสด";
+      $("#cust").value = $("#d2name").value = s.customer_name;
+      saveDraft();
+    });
+  }
+  for (const k of DETAIL) $("#" + k).addEventListener("change", (e) => { s[k] = e.target.value.trim(); saveDraft(); });
+  $("#shipPick").addEventListener("change", (e) => {
+    const a = shipAddrs[+e.target.value];
+    if (!a) return;
+    s.ship_address = a.address || ""; s.ship_contact = a.contact || ""; s.ship_tel = a.tel || "";
+    paintDetails();
+    saveDraft();
+  });
+  // tabs Detail 1 / 2 / 3
+  $$(".sell .tabs button").forEach((b) =>
+    b.addEventListener("click", () => {
+      $$(".sell .tabs button").forEach((x) => x.classList.toggle("on", x === b));
+      $$(".sell .pane").forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab));
+    })
+  );
+  // Import (นำเข้า): an earlier document by number. Copy its lines into this bill, edit it (with the right),
+  // edit a quotation or turn it into a bill
+  $("#importBtn").addEventListener("click", async () => {
+    const rec = await dialog({
+      title: "Import (นำเข้า) จากเอกสารเดิม",
+      body: `<label>เลขที่บิล / ใบส่งของ / ใบเสนอราคา<input id="eno" required autofocus placeholder="เช่น IV691207-001, QT691208-003"></label>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ค้นหา", cls: "p", submit: true }],
+      async onSubmit(dlg) {
+        const doc = await col("sales").first(`doc_no = ${q($("#eno", dlg).value.trim())} && status != "replaced"`, { expand: "customer" });
+        if (!doc) { toast("ไม่พบเอกสารนี้", "err"); return false; }
+        return doc;
+      },
+    });
+    if (!rec) return;
+    const open = rec.status === "active" || rec.status === "quote";
+    const btns = [{ label: "ยกเลิก", value: null }, { label: "คัดลอกรายการมาหน้านี้", value: "copy", cls: editing || fromQuote ? "p" : "" }];
+    if (!editing && !fromQuote && open && (rec.status === "quote" || canEditBills)) btns.push({ label: rec.status === "quote" ? "แก้ไขใบเสนอราคา" : "แก้ไขบิลนี้", value: "edit" });
+    if (!editing && !fromQuote && rec.status === "quote") btns.push({ label: "เปิดเป็นใบส่งของ", value: "do" }, { label: "เปิดเป็นบิลขาย", value: "bill", cls: "p" });
+    const how = await dialog({
+      title: `${rec.doc_no} · ${rec.customer_name}`,
+      body: `<p>ยอด ${fm(rec.total)} บาท · สถานะ ${esc({ active: "ใช้งาน", quote: "ใบเสนอราคา", quote_used: "ใบเสนอราคาที่ใช้แล้ว", void: "ยกเลิกแล้ว" }[rec.status] || rec.status)}</p>
+        <p class="mut">คัดลอกรายการ = เอาสินค้าในเอกสารนั้นมาใส่บิลนี้ ใช้ราคาเดิม เอกสารเดิมไม่เปลี่ยน</p>`,
+      buttons: btns,
+    });
+    if (how === "edit") location.hash = `#/sell?edit=${rec.id}`;
+    if (how === "bill") location.hash = `#/sell?quote=${rec.id}`;
+    if (how === "do") location.hash = `#/sell?quote=${rec.id}&mode=delivery`;
+    if (how !== "copy") return;
+    const d = await loadDoc(rec);
+    for (const l of d.lines) {
+      if (l.kind === "product") l.product.branch_qty = await branchQty(l.product.id, sellBranch);
+      s.lines.push(l);
+    }
+    if (!s.customer && rec.expand?.customer) setCustomer(rec.expand.customer);
+    selIdx = s.lines.length - 1;
+    status(`นำเข้า ${d.lines.length} รายการจาก ${rec.doc_no}`);
+    paintRows();
+  });
+  $("#addBtn").addEventListener("click", async () => {
+    const p = await pickProduct("");
+    if (p) await addProduct(p, null, Number(qtyEl.value) || 1);
+    qtyEl.value = 1;
+    autoEl.focus();
+  });
+  $("#editBtn").addEventListener("click", editSel);
+  $("#delBtn").addEventListener("click", deleteSel);
+  $("#plusBtn").addEventListener("click", () => stepQty(1));
+  $("#minusBtn").addEventListener("click", () => stepQty(-1));
+  $("#refreshBtn").addEventListener("click", () => refreshStock().catch((err) => toast(err.message, "err")));
+  $("#qtyBtn").addEventListener("click", () => { qtyEl.focus(); qtyEl.select(); });
+  $("#ldiscBtn").addEventListener("click", () => { $("#ldisc").focus(); $("#ldisc").select(); });
+  $("#ldisc").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); autoEl.focus(); } });
+  $("#detailBtn").addEventListener("click", () => {
+    const t = totals();
+    dialog({
+      title: "รายละเอียดยอดเงิน",
+      body: `<table class="kv">
+        <tr><td>จำนวนเงิน</td><td class="n">${fm(t.subtotal)}</td></tr>
+        <tr><td>ส่วนลด ${fq(s.discount_pct)}%</td><td class="n">${fm(t.dpctAmt)}</td></tr>
+        <tr><td>ส่วนลดเงินสด</td><td class="n">${fm(t.dcash)}</td></tr>
+        <tr><td>Service Charge ${fq(s.charge_pct)}%</td><td class="n">${fm(t.charge)}</td></tr>
+        <tr><td>มูลค่าก่อน VAT</td><td class="n">${fm(t.before)}</td></tr>
+        <tr><td>VAT ${s.vat_type === "none" ? "(ไม่คิดภาษี)" : fq(t.rate) + "% " + (s.vat_type === "include" ? "รวมใน" : "แยกนอก")}</td><td class="n">${fm(t.vat)}</td></tr>
+        <tr><td><b>รวมทั้งสิ้น</b></td><td class="n"><b>${fm(t.total)}</b></td></tr></table>`,
+    });
+  });
+  // VAT: none, or included in prices / added on top
+  let lastKind = s.vat_type === "none" ? (settings.default_vat_type === "exclude" ? "exclude" : "include") : s.vat_type;
+  function paintVat() {
+    $("#hasvat").value = s.vat_type === "none" ? "no" : "yes";
+    if (s.vat_type !== "none") lastKind = s.vat_type;
+    $("#vatkind").value = lastKind;
+    $("#vatkind").disabled = s.vat_type === "none" || $("#hasvat").disabled;
+  }
+  $("#hasvat").addEventListener("change", (e) => { s.vat_type = e.target.value === "yes" ? lastKind : "none"; paintVat(); paintTotals(); saveDraft(); });
+  $("#vatkind").addEventListener("change", (e) => { s.vat_type = e.target.value; paintVat(); paintTotals(); saveDraft(); });
+  // document kind: sale bill, delivery note, quotation
+  const MODE_TEXT = { sale: "บิลขาย", delivery: "ใบส่งของ", quote: "ใบเสนอราคา" };
+  // the kind of document comes from the menu (ขาย > ใบส่งของ / ใบเสนอราคา); the screen stays the same
+  function paintMode() {
+    app.querySelector(".sell")?.classList.toggle("qmode", s.mode === "quote");
+    if ($("#qbanner")) $("#qbanner").hidden = s.mode !== "quote";
+    if (s.mode !== "sale" || editing) status(editing ? `กำลังแก้ไข ${MODE_TEXT[s.mode]} ${editing.doc_no}` : `กำลังทำ ${MODE_TEXT[s.mode]}`);
+  }
+  // which shop sells: its stock, VAT registration and bill type
+  let vatForced = false;
+  async function applyShop() {
+    const shop = blist.find((b) => b.id === sellBranch);
+    const noVat = shop && shop.vat_registered === false;
+    if (noVat) { s.vat_type = "none"; vatForced = true; }
+    else if (vatForced) { s.vat_type = settings.default_vat_type || "include"; vatForced = false; }
+    $("#hasvat").disabled = noVat;
+    paintVat();
+    paintTotals();
+    await Promise.all(s.lines.filter((l) => l.kind === "product").map(async (l) => { l.product.branch_qty = await branchQty(l.product.id, sellBranch); }));
+    paintRows();
+  }
+  $("#lvl").addEventListener("change", (e) => { s.price_level = Number(e.target.value); repriceAll(); });
+  $("#credit").addEventListener("change", (e) => { s.credit_days = Number(e.target.value) || 0; saveDraft(); });
+  $("#po").addEventListener("change", (e) => { s.po_no = e.target.value; saveDraft(); });
+  $("#comment").addEventListener("change", (e) => { s.comment = e.target.value; saveDraft(); });
+  for (const [id, k] of [["dpct", "discount_pct"], ["dcash", "discount_cash"], ["cpct", "charge_pct"]]) {
+    $("#" + id).addEventListener("input", (e) => { s[k] = Number(e.target.value) || 0; paintTotals(); });
+  }
+  $("#autono").addEventListener("change", (e) => {
+    $("#docno").disabled = e.target.checked;
+    if (!e.target.checked) $("#docno").focus();
+    else if (!editing) $("#docno").value = "";
+  });
+  $("#hotBtn").addEventListener("click", hotProducts);
+  $("#addText").addEventListener("click", addText);
+  $("#lastPrice").addEventListener("click", () => lastPrice().catch((err) => toast(err.message, "err")));
+  $("#saveBtn").addEventListener("click", () => save().catch((err) => toast(err.message, "err")));
+  const clear = async () => {
+    if (!s.lines.length) return;
+    if (!(await confirmBox("ล้างรายการทั้งหมดในหน้าขาย?", "ล้าง"))) return;
+    logRemoved(s.lines);
+    s = blank();
+    localStorage.removeItem(DRAFT_KEY);
+    resetHeader();
+    paintRows();
+    autoEl.focus();
+  };
+  $("#cancelBtn").addEventListener("click", () => (editing ? (location.hash = "#/sales") : clear()));
+
+  // DateTime shows the clock until someone with the right changes it (delivery bills, back-dated edits)
+  let dateTouched = !!editing;
+  $("#billdate").addEventListener("change", () => (dateTouched = true));
+  const clock = setInterval(() => { if (!$("#billdate")) return clearInterval(clock); if (!dateTouched && document.activeElement?.id !== "billdate") $("#billdate").value = localDT(new Date().toISOString()); }, 20000);
+  const onKey = (e) => {
+    if (document.querySelector("dialog[open]")) return;
+    const map = {
+      F3: () => { qtyEl.focus(); qtyEl.select(); },
+      F4: customerByCode,
+      F7: hotProducts,
+      F8: () => { $("#ldisc").focus(); $("#ldisc").select(); },
+      F10: () => toast("ส่วนลด Coupon ยังไม่เปิดใช้ (เฟส 3)"),
+      F11: () => toast("ลด Point ยังไม่เปิดใช้ (เฟส 3)"),
+      F9: () => save().catch((err) => toast(err.message, "err")),
+    };
+    if (map[e.key]) {
+      e.preventDefault();
+      map[e.key]();
+      return;
+    }
+    // 9) ส่วนลด %  0) ส่วนลดเงินสด  Z) VAT: only when not typing in a field
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+    const jump = { 9: "#dpct", 0: "#dcash", z: "#hasvat", Z: "#hasvat" }[e.key];
+    if (jump && !typing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      $(jump).focus();
+      $(jump).select?.();
+    }
+  };
+  document.addEventListener("keydown", onKey);
+
+  resetHeader();
+  paintRows();
+  autoEl.focus();
+  if (editing) toast(`กำลังแก้ไขบิล ${editing.doc_no} บันทึกแล้วจะได้เลขเดิม (แก้ไขครั้งที่ ${editing.edit_count + 1})`);
+  return () => { document.removeEventListener("keydown", onKey); clearInterval(clock); };
+}
