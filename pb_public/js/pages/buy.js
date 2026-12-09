@@ -5,6 +5,7 @@ import { loadUnits, pickProduct, pickContact, findByCode } from "../pick.js";
 import { branches, workBranch, branchSelect, branchName, branchQty } from "../branch.js";
 import { getSettings, doPrint } from "../print.js";
 import { sortableHeads } from "../paging.js";
+import { editSellPrice as sellPriceDialog } from "../sellprice.js";
 
 const DRAFT_KEY = "amnatpos.buy.draft";
 const p2 = (x) => String(x).padStart(2, "0");
@@ -368,22 +369,8 @@ export async function render(app) {
   async function editSellPrice() {
     const l = selected();
     if (!l) return toast("เลือกรายการก่อน", "err");
-    if (!auth.can("EditProductPrice") && !auth.can("EditProduct")) return toast("ไม่มีสิทธิ์แก้ราคาขาย", "err");
-    const p = await col("products").get(l.product.id);
-    const costUnit = (p.last_buy_cost || 0) * (vatType() === "none" ? 1 : 1 + rate / 100);
-    const ok = await dialog({
-      title: `Edit Sell Price: ${p.name} (ต่อ ${esc(p.unit)})`,
-      body: `<p class="mut">ทุนล่าสุดรวม VAT ประมาณ ${fm(costUnit)} บาท / ${esc(p.unit)}</p>${[1, 2, 3, 4, 5].map((n) => `<label>ราคาขาย ${n}<input type="number" step="any" min="0" name="price${n}" value="${p["price" + n] || 0}" ${n === 1 ? "autofocus" : ""}></label>`).join("")}`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึกราคาขาย", cls: "p", submit: true }],
-      async onSubmit(dlg) {
-        const body = {};
-        for (let n = 1; n <= 5; n++) body["price" + n] = Number($(`[name=price${n}]`, dlg).value) || 0;
-        await col("products").update(p.id, body);
-        Object.assign(l.product, body);
-        return true;
-      },
-    });
-    if (ok) toast("บันทึกราคาขายแล้ว", "ok");
+    const r = await sellPriceDialog(l.product.id, { costWithVat: (l.product.last_buy_cost || 0) * (vatType() === "none" ? 1 : 1 + rate / 100) });
+    if (r) Object.assign(l.product, r);
   }
   async function chooseSupplier() {
     const c = await pickContact("suppliers", "เลือกผู้จำหน่าย");

@@ -595,3 +595,47 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .bview .vcap label.chk { display: inline-flex; gap: 4px; align-items: center; margin: 0 0 0 12px; }
 .bview .vcap label.chk input { width: auto; }
 .bview .vgrid table.kv { width: auto; min-width: 420px; }
+
+/* ---------- Stock View (คลังสินค้า) like SabuySoft: tan conditions, colored columns, More Detail ---------- */
+.sview { display: grid; gap: 4px; padding: 6px 8px; background: var(--cyan); height: calc(100vh - 50px); font-size: 14px;
+  grid-template-rows: auto auto auto minmax(200px, 1.4fr) auto minmax(170px, 1fr); }
+.sview input, .sview select { padding: 3px 6px; font-size: 14px; }
+.sview .vtabs { display: flex; gap: 2px; }
+.sview .vtabs button { border-radius: 6px 6px 0 0; border: 1px solid #c9a96e; border-bottom: 0; background: #f3e6cf; padding: 3px 12px; }
+.sview .vtabs button.on { background: #f6d9a8; font-weight: 700; }
+.sview .spane { display: flex; gap: 8px; align-items: end; background: #f6d9a8; border: 1px solid #c9a96e; padding: 8px 10px; }
+.sview .spane[hidden] { display: none; }
+.sview .spane label { font-size: 13px; display: flex; flex-direction: column; min-width: 150px; }
+.sview .spane select { min-width: 190px; }
+.sview .vcap { display: flex; justify-content: space-between; align-items: center; }
+.sview .vcap label.chk { display: inline-flex; gap: 4px; align-items: center; margin-left: 30px; }
+.sview .vcap label.chk input { width: auto; }
+.sview .vgrid { overflow: auto; background: #fff; border: 1px solid #8aa; }
+.sview .vgrid table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.sview .vgrid th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; position: sticky; top: 0; border-right: 1px solid #d0d7e0; z-index: 1; }
+.sview .vgrid td { padding: 2px 6px; white-space: nowrap; border-right: 1px solid #eee; }
+.sview .vgrid .n { text-align: right; font-variant-numeric: tabular-nums; }
+.sview .vgrid td.pk { background: #ffc4d0; } .sview .vgrid td.gr { background: #7df0c8; } .sview .vgrid td.or { background: #ffe0a0; } .sview .vgrid td.pu { background: #dcc4e8; }
+.sview .vgrid td.neg { color: #c00; font-weight: 700; }
+.sview .vgrid tr.sel td { background: #c9d3e0; }
+.sview .vgrid tr.grp td { background: #e6eef8; }
+.sview .vgrid tfoot td { position: sticky; bottom: 0; background: #f4f4f4; font-weight: 700; border-top: 1px solid #bbb; }
+.sview .vgrid .pager { position: sticky; left: 0; }
+.sview .vbtns { display: flex; gap: 4px; align-items: stretch; }
+.sview .vbtns .spl { width: 160px; } .sview .vbtns .sp { flex: 1; }
+.sview .vbtns button { padding: 4px 12px; }
+.sview .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; }
+.sview .ic i { font-style: normal; color: #2a6ad0; }
+.sview .ybtn { background: #ffe14d; border: 1px solid #c8a800; }
+.sview .cbtn { background: #19e6f0; border: 1px solid #0aa; }
+.sview .sbottom { display: grid; grid-template-columns: 280px 1fr; gap: 10px; min-height: 0; }
+.sview .sleft { display: grid; grid-template-rows: 1fr auto; gap: 6px; justify-items: center; min-height: 0; }
+.sview .spic { width: 100%; background: #fff; border: 1px solid #8aa; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0; }
+.sview .spic img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sview .sright { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.sview .closebtn { background: #ffe0e0; border: 1px solid #d88; color: #c00; font-size: 16px; padding: 4px 30px; }
+.sview .pgw { display: flex; gap: 12px; align-items: center; }
+.sview .pgw .pager { margin: 0; padding: 0; }
+.sview .pgw .pager button { padding: 1px 8px; }
+.sview .gwrap { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
+.sview #pg .pager { margin: 2px 0 0; justify-content: flex-end; }

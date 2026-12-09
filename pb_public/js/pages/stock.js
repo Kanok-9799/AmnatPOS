@@ -3,6 +3,9 @@ import { api, auth, col, q } from "../api.js";
 import { $, esc, fm, fq, thDate, ymd, utcStart, utcEnd, table, pager, dialog, toast, select, debounce } from "../ui.js";
 import { pickProduct } from "../pick.js";
 import { branches, myBranch, branchSelect, branchName, stockByBranch } from "../branch.js";
+import { imageUrl } from "../product-image.js";
+import { editSellPrice } from "../sellprice.js";
+import { getSettings, doPrint } from "../print.js";
 
 const MOVE_TYPES = {
   opening: "ยอดยกมา", sale: "ขาย", sale_void: "ยกเลิกขาย", purchase: "ซื้อ", purchase_void: "ยกเลิกซื้อ",
@@ -11,72 +14,134 @@ const MOVE_TYPES = {
   loan_out: "ให้ยืม", loan_in: "รับของยืม", loan_back_out: "คืนของยืม", loan_back_in: "รับคืนของยืม",
 };
 
+// ---------- Stock View (คลังสินค้า), laid out like SabuySoft ----------
+const SRC = { purchase: "ซื้อ", import: "ยอดยกมา", opening: "ยอดยกมา", transfer: "รับโอน", loan: "ยืม", return: "รับคืน", adjust: "ปรับปรุง", produce: "ผลิต" };
 export async function render(app) {
+  app.className = "full";
   const mgr = auth.can("StockAdjustment") || auth.can("InventoryCount");
-  const showCost = auth.can("CanViewCost");
   const list = await branches();
   const mine = await myBranch();
-  app.innerHTML = `<h2>คลังสินค้า</h2><div class="toolbar">
-    <label class="grow">ค้นหา<input id="qq" placeholder="ชื่อ รหัส หรือบาร์โค้ด"></label>
-    ${await branchSelect("สาขา", "b", undefined, { withAll: "ViewOtherBranchStock", any: "ViewOtherBranchStock", attrs: 'id="br"' })}
-    ${select("แสดง", "f", [["", "ทั้งหมด"], ["low", "ต่ำกว่าจุดสั่งซื้อ"], ["neg", "ติดลบ"], ["has", "มีของ"]], "", 'id="flt"')}
-    <button id="gotr" class="auto">โอนสินค้าระหว่างสาขา</button></div>
-    <p class="mut">${mgr ? "คลิกสินค้าเพื่อปรับปรุงจำนวน / ตรวจนับ หรือดูความเคลื่อนไหว" : "ดูได้ทุกสาขา ขายและโอนออกได้จากสาขาของตัวเอง"}</p><div id="list"></div>`;
+  const [groups, brands] = await Promise.all([col("product_groups").all({ sort: "name" }).catch(() => []), col("brands").all({ sort: "name" }).catch(() => [])]);
+  const opt = (l, none) => `<option value="">${none}</option>` + l.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
+  const bsel = await branchSelect("Branch Name (ชื่อสาขา)", "b", undefined, { withAll: "ViewOtherBranchStock", any: "ViewOtherBranchStock", attrs: 'id="br"' });
+  app.innerHTML = `<div class="sview ss">
+    <div class="vtabs"><button type="button" data-t="1" class="on">Condition 1</button><button type="button" data-t="2">Condition 2</button></div>
+    <div class="spane" data-p="1"><label>Product Name (ชื่อสินค้า)<input id="f_name" autofocus></label><label>Product Code<input id="f_code"></label><label>Barcode หลัก<input id="f_bc"></label>
+      <label>Product Group (กลุ่มสินค้า)<select id="f_grp">${opt(groups, "- ไม่ระบุกลุ่มสินค้า -")}</select></label><label>Brand (ยี่ห้อสินค้า)<select id="f_brand">${opt(brands, "- ไม่ระบุยี่ห้อสินค้า -")}</select></label>${bsel}</div>
+    <div class="spane" data-p="2" hidden><label>แสดงสินค้า<select id="f_show"><option value="">ทั้งหมด</option><option value="has">มีของ (มากกว่า 0)</option><option value="zero">เป็น 0</option><option value="neg">ติดลบ</option><option value="low">ต่ำกว่าจุดสั่งซื้อ</option></select></label>
+      <label>เรียงตาม<select id="f_sort"><option value="grp">กลุ่มสินค้า, ชื่อสินค้า</option><option value="name">ชื่อสินค้า</option><option value="code">รหัสสินค้า</option><option value="qty">จำนวน</option><option value="branch">สาขา</option></select></label></div>
+    <div class="vcap"><span>Stock Detail (รายการสินค้าในคลังสินค้า) <label class="chk"><input type="checkbox" id="c_exp"> Expand Group (ขยายกลุ่ม)</label></span><span id="cnt">0 รายการ</span></div>
+    <div class="gwrap"><div class="vgrid" id="grid"></div><div id="pg"></div></div>
+    <div class="vbtns"><span class="spl"></span>
+      <button type="button" id="b_price" class="ic"><i>✎</i> Edit Sell Price (แก้ราคาขาย)</button>
+      <button type="button" id="b_print" class="ic">🖶 Print (พิมพ์)</button>
+      <button type="button" class="ybtn" disabled title="ยังไม่เปิดใช้">🖶 Print Barcode Product</button>
+      <button type="button" id="b_group" class="cbtn">Group View (ดูในกลุ่มสินค้า)</button>
+      ${mgr ? `<button type="button" id="b_adj" class="ic" title="ตรวจนับ / ปรับปรุงจำนวน สินค้าที่เลือก (ดับเบิลคลิกแถวก็ได้)">± ตรวจนับ / ปรับปรุง</button>` : ""}
+      <button type="button" id="b_card" class="ic">Stock Card</button>
+      <span class="sp"></span><button type="button" id="b_search" class="ic">🔍 Search (ค้นหา)</button></div>
+    <div class="sbottom">
+      <div class="sleft"><div class="spic" id="pic"></div><button type="button" id="b_close" class="closebtn">⏻ Close</button></div>
+      <div class="sright"><div class="vcap"><span>More Detail (รายละเอียดเพิ่มเติม)</span><span id="mcnt">0 รายการ</span></div><div class="vgrid" id="more"></div></div>
+    </div>
+  </div>`;
+  document.querySelectorAll(".sview .vtabs button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".sview .vtabs button").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll(".sview .spane").forEach((p) => (p.hidden = p.dataset.p !== b.dataset.t));
+  }));
   let page = 1;
-  const load = async () => {
-    const br = $("#br").value;
-    const f = $("#flt").value;
-    const words = $("#qq").value.trim().split(/\s+/).filter(Boolean);
-    let items, r;
-    if (br && f) {
-      // filter on one branch's quantity: list that branch's stock rows
-      const parts = [`branch = ${q(br)}`, "product.active = true"];
-      words.forEach((w) => parts.push(`(product.name ~ ${q(w)} || product.code ~ ${q(w)} || product.barcode ~ ${q(w)})`));
-      if (f === "low") parts.push("qty <= product.reorder_point && product.reorder_point > 0");
-      if (f === "neg") parts.push("qty < 0");
-      if (f === "has") parts.push("qty > 0");
-      r = await col("branch_stock").list({ filter: parts.join(" && "), sort: "product.name", page, perPage: 100, expand: "product" });
-      items = r.items.map((x) => x.expand.product);
-    } else {
-      const parts = ["active = true"];
-      words.forEach((w) => parts.push(`(name ~ ${q(w)} || code ~ ${q(w)} || barcode ~ ${q(w)})`));
-      if (f === "low") parts.push("stock_qty <= reorder_point && reorder_point > 0");
-      if (f === "neg") parts.push("stock_qty < 0");
-      if (f === "has") parts.push("stock_qty > 0");
-      r = await col("products").list({ filter: parts.join(" && "), sort: "name", page, perPage: 100 });
-      items = r.items;
-    }
-    const sb = await stockByBranch(items.map((p) => p.id));
-    const qtyOf = (p) => (br ? sb[p.id]?.[br] || 0 : p.stock_qty);
-    const cls = (v, p) => (v < 0 || (p.reorder_point && v <= p.reorder_point) ? "low" : "");
-    const multi = list.length > 1;
-    $("#list").innerHTML = table(
-      ["รหัส", "ชื่อสินค้า", ...(multi ? list.map((b) => "#" + b.name) : []), "#" + (br ? "คงเหลือสาขานี้" : "รวมทุกสาขา"), "หน่วย", "#จุดสั่งซื้อ", ...(showCost ? ["#ทุนล่าสุด", "#มูลค่าโดยประมาณ"] : [])],
-      items.map((p) => {
-        const v = qtyOf(p);
-        return `<tr class="click" data-id="${p.id}"><td>${esc(p.code || p.barcode)}</td><td>${esc(p.name)}</td>${multi ? list.map((b) => `<td class="n ${b.id === br ? "sel" : ""}">${fq(sb[p.id]?.[b.id] || 0)}</td>`).join("") : ""}<td class="n ${cls(v, p)}"><b>${fq(v)}</b></td><td>${esc(p.unit)}</td><td class="n">${fq(p.reorder_point)}</td>${showCost ? `<td class="n">${fm(p.last_buy_cost, 4)}</td><td class="n">${fm(Math.max(0, v) * p.last_buy_cost)}</td>` : ""}</tr>`;
-      })
-    );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
+  let data = null;
+  let sel = null; // { id, branch }
+  const qs = () => {
+    const u = new URLSearchParams({ branch: $("#br").value, name: $("#f_name").value.trim(), code: $("#f_code").value.trim(), barcode: $("#f_bc").value.trim(), group: $("#f_grp").value, brand: $("#f_brand").value, show: $("#f_show").value, sort: $("#f_sort").value, page });
+    return u.toString();
   };
-  $("#qq").addEventListener("input", debounce(() => { page = 1; load(); }));
-  $("#flt").addEventListener("change", () => { page = 1; load(); });
-  $("#br").addEventListener("change", () => { page = 1; load(); });
-  $("#gotr").addEventListener("click", () => (location.hash = "#/transfer"));
-  $("#list").addEventListener("click", async (e) => {
+  // 125 ชิ้น with กล่อง = 12: "10 กล่อง 5 ชิ้น"
+  const allUnits = (x) => {
+    const us = data.units[x.id] || [];
+    if (!us.length || !x.qty) return "";
+    let left = Math.abs(x.qty);
+    const parts = [];
+    for (const u of us) {
+      const n = Math.floor(left / u.factor + 1e-9);
+      if (n) { parts.push(`${fq(n)} ${u.name}`); left = Math.round((left - n * u.factor) * 10000) / 10000; }
+    }
+    if (left) parts.push(`${fq(left)} ${x.unit}`);
+    return (x.qty < 0 ? "-" : "") + parts.join(" ");
+  };
+  function draw() {
+    const c = data.showCost;
+    const heads = ["สาขา", "#ID", "รหัสสินค้า", "Barcode หลัก", "ชื่อสินค้า", "#จำนวน", "หน่วยเล็กที่สุด", "จำนวน (ทุกหน่วย)", "#ราคาขาย 1", "#ราคาขาย 2", "#ราคาขาย 3",
+      ...(c ? ["#ทุนเฉลี่ยก่อน VAT", "#รวมทุนก่อน VAT", "#%VAT เฉลี่ย", "#ทุนเฉลี่ยหลัง VAT", "#รวมทุนหลัง VAT"] : []), "#มูลค่า (คิดจาก ราคาขาย 1)", ...(c ? ["#ประมาณกำไร (ราคาขาย 1)"] : [])];
+    const row = (x) => `<tr data-id="${x.id}" data-b="${x.branch}" class="click ${sel && sel.id === x.id && sel.branch === x.branch ? "sel" : ""}"><td>${esc(x.bname)}</td><td class="n">${x.pn || ""}</td><td>${esc(x.code)}</td><td>${esc(x.barcode)}</td><td>${esc(x.name)}</td>
+      <td class="n ${x.qty < 0 ? "neg" : ""}">${fm(x.qty)}</td><td>${esc(x.unit)}</td><td>${esc(allUnits(x))}</td><td class="n pk">${fm(x.p1)}</td><td class="n pk">${fm(x.p2)}</td><td class="n pk">${fm(x.p3)}</td>
+      ${c ? `<td class="n gr">${fm(x.avg, 4)}</td><td class="n">${fm(x.cost)}</td><td class="n">${fm(x.vat)}</td><td class="n gr">${fm(x.after, 4)}</td><td class="n">${fm(x.cost_vat)}</td>` : ""}<td class="n or">${fm(x.value)}</td>${c ? `<td class="n pu">${fm(x.profit)}</td>` : ""}</tr>`;
+    const span = heads.length;
+    let body = "";
+    if ($("#c_exp").checked) {
+      const gsum = Object.fromEntries(data.groups.map((g) => [g.grp, g]));
+      let last = null;
+      for (const x of data.items) {
+        if (x.grp !== last) {
+          last = x.grp;
+          const g = gsum[x.grp] || {};
+          body += `<tr class="grp"><td colspan="${span}">กลุ่มสินค้า: <b>${esc(x.grp || "(ไม่ระบุกลุ่ม)")}</b> · ${g.n || 0} รายการ · มูลค่า ${fm(g.value)}${c ? ` · ทุนหลัง VAT ${fm(g.cost_vat)}` : ""}</td></tr>`;
+        }
+        body += row(x);
+      }
+    } else body = data.items.map(row).join("");
+    const t = data.totals;
+    const foot = `<tr class="tot"><td colspan="5"></td><td class="n">${fm(t.qty)}</td><td colspan="5"></td>${c ? `<td></td><td class="n">${fm(t.cost)}</td><td></td><td></td><td class="n">${fm(t.cost_vat)}</td>` : ""}<td class="n">${fm(t.value)}</td>${c ? `<td class="n">${fm(t.profit)}</td>` : ""}</tr>`;
+    $("#grid").innerHTML = `<table><thead><tr>${heads.map((h) => (h.startsWith("#") ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`)).join("")}</tr></thead><tbody>${body || `<tr><td colspan="${span}" class="mut">ไม่พบสินค้าตามเงื่อนไข</td></tr>`}</tbody><tfoot>${foot}</tfoot></table>`;
+    const pg = pager(data.page, data.totalPages, (n) => { page = n; return load(); });
+    $("#pg").replaceChildren(...(data.totalPages > 1 ? [pg] : []));
+    $("#cnt").textContent = `${data.totalItems} รายการ`;
+  }
+  async function load() {
+    data = await api("/pos/stock/view?" + qs());
+    if (!data.items.some((x) => sel && x.id === sel.id && x.branch === sel.branch)) sel = data.items[0] ? { id: data.items[0].id, branch: data.items[0].branch } : null;
+    draw();
+    more();
+  }
+  async function more() {
+    const x = sel && data.items.find((i) => i.id === sel.id && i.branch === sel.branch);
+    $("#pic").innerHTML = x && x.image ? `<img src="${imageUrl({ id: x.id, image: x.image })}" alt="">` : `<span class="mut">${x ? "ไม่มีรูปสินค้า" : ""}</span>`;
+    if (!x) { $("#more").innerHTML = ""; $("#mcnt").textContent = "0 รายการ"; return; }
+    const lots = await api(`/pos/stock/lots?product=${encodeURIComponent(x.id)}&branch=${encodeURIComponent(x.branch)}`);
+    const c = data.showCost;
+    $("#mcnt").textContent = `${lots.length} รายการ`;
+    $("#more").innerHTML = table(
+      ["ประเภทบิล", "Bill ID", "เลขที่ใบกำกับ", "#จำนวน", ...(c ? ["#ทุน ก่อน Vat", "#%VAT", "#ทุน หลัง Vat"] : []), "สาขา", "วันที่สินค้าเข้าระบบ"],
+      lots.map((l) => `<tr><td>${esc(SRC[l.source] || l.source)}</td><td>${esc(l.legacy ? String(l.legacy) : l.doc_no)}</td><td>${esc(l.sup_doc)}</td><td class="n">${fm(l.qty)}</td>${c ? `<td class="n">${fm(l.cost, 4)}</td><td class="n">${fm(l.vat)}</td><td class="n">${fm(l.after, 4)}</td>` : ""}<td>${esc(l.branch)}</td><td>${thDate(l.date, false)}</td></tr>`),
+      "ไม่มีล็อตสินค้าคงเหลือ"
+    );
+  }
+  const search = () => { page = 1; load().catch((err) => toast(err.message, "err")); };
+  app.querySelector(".sview").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest(".spane")) { e.preventDefault(); search(); } });
+  ["#f_grp", "#f_brand", "#br", "#f_show", "#f_sort"].forEach((id) => $(id).addEventListener("change", search));
+  $("#c_exp").addEventListener("change", () => data && draw());
+  $("#b_search").addEventListener("click", search);
+  $("#grid").addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-id]");
-    if (!tr || !mgr) return;
-    const p = await col("products").get(tr.dataset.id);
+    if (!tr) return;
+    sel = { id: tr.dataset.id, branch: tr.dataset.b };
+    document.querySelectorAll("#grid tr[data-id]").forEach((r) => r.classList.toggle("sel", r === tr));
+    more();
+  });
+  const need = () => (sel ? true : (toast("เลือกสินค้าก่อน", "err"), false));
+  const adjust = async () => {
+    if (!need()) return;
+    if (!mgr) return toast("ไม่มีสิทธิ์ตรวจนับ / ปรับปรุงสต็อก", "err");
+    const p = await col("products").get(sel.id);
     const sb = (await stockByBranch([p.id]))[p.id] || {};
-    const cur = $("#br").value || mine?.id;
     const v = await dialog({
       title: p.name,
       body: `<p>คงเหลือในระบบ ${list.map((b) => `${esc(b.name)} <b>${fq(sb[b.id] || 0)}</b>`).join(" · ")} ${esc(p.unit)}</p>
-        ${await branchSelect("สาขาที่ตรวจนับ / ปรับปรุง", "branch", cur, { attrs: 'id="ab"' })}
+        ${await branchSelect("สาขาที่ตรวจนับ / ปรับปรุง", "branch", sel.branch || mine?.id, { attrs: 'id="ab"' })}
         ${select("ทำรายการ", "mode", [["set", "ตรวจนับ: ใส่จำนวนที่นับได้จริง"], ["delta", "ปรับปรุง: เพิ่ม (+) หรือลด (-) จำนวน"]], "set", 'id="mode"')}
         <label>จำนวน (${esc(p.unit)})<input id="aq" type="number" step="any" required autofocus></label>
         <label>หมายเหตุ<input id="an" placeholder="เช่น ของเสีย, นับสต็อกสิ้นเดือน"></label>`,
-      buttons: [{ label: "ปิด", value: null }, { label: "ดูความเคลื่อนไหว", value: "card" }, { label: "บันทึก", value: "ok", cls: "p", submit: true }],
+      buttons: [{ label: "ปิด", value: null }, { label: "บันทึก", value: "ok", cls: "p", submit: true }],
       async onSubmit(dlg) {
         const r = await api("/pos/stock/adjust", { method: "POST", body: { product: p.id, branch: $("#ab", dlg).value, mode: $("#mode", dlg).value, qty: Number($("#aq", dlg).value), note: $("#an", dlg).value } });
         toast(`${r.doc_no} ${branchName(list, r.branch)}: ${fq(r.before)} → ${fq(r.after)}`);
@@ -84,10 +149,37 @@ export async function render(app) {
       },
     });
     if (v === "ok") load();
-    if (v === "card") location.hash = `#/moves?product=${p.id}`;
+  };
+  $("#grid").addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-id]")) adjust(); });
+  $("#b_adj")?.addEventListener("click", adjust);
+  $("#b_card").addEventListener("click", () => need() && (location.hash = `#/moves?product=${sel.id}`));
+  $("#b_price").addEventListener("click", async () => { if (need() && (await editSellPrice(sel.id))) load(); });
+  $("#b_close").addEventListener("click", () => (location.hash = "#/sell"));
+  $("#b_group").addEventListener("click", () => {
+    if (!data) return;
+    const c = data.showCost;
+    dialog({
+      title: "Group View (ดูในกลุ่มสินค้า)",
+      wide: true,
+      body: table(["กลุ่มสินค้า", "#รายการ", "#จำนวน", ...(c ? ["#รวมทุนก่อน VAT", "#รวมทุนหลัง VAT"] : []), "#มูลค่า (ราคาขาย 1)", ...(c ? ["#ประมาณกำไร"] : [])],
+        data.groups.map((g) => `<tr><td>${esc(g.grp || "(ไม่ระบุกลุ่ม)")}</td><td class="n">${g.n}</td><td class="n">${fm(g.qty)}</td>${c ? `<td class="n">${fm(g.cost)}</td><td class="n">${fm(g.cost_vat)}</td>` : ""}<td class="n">${fm(g.value)}</td>${c ? `<td class="n">${fm(g.profit)}</td>` : ""}</tr>`)),
+    });
+  });
+  $("#b_print").addEventListener("click", async () => {
+    const all = [];
+    for (let p = 1; ; p++) {
+      const r = await api("/pos/stock/view?" + qs().replace(/page=\d+/, "page=" + p));
+      all.push(...r.items);
+      if (p >= r.totalPages || p >= 50) break;
+    }
+    const c = data.showCost;
+    const st = await getSettings();
+    doPrint(`<div class="inv rep"><h2>${esc(st.company_name || "")}</h2><h3>รายงานสินค้าคงเหลือ ${esc($("#br").selectedOptions[0]?.text || "")} ณ ${thDate(new Date().toISOString())}</h3>
+      ${table(["รหัสสินค้า", "ชื่อสินค้า", "#จำนวน", "หน่วย", ...(c ? ["#ทุนเฉลี่ยก่อน VAT", "#รวมทุนก่อน VAT"] : []), "#ราคาขาย 1", "#มูลค่า"], all.map((x) => `<tr><td>${esc(x.code)}</td><td>${esc(x.name)}</td><td class="n">${fm(x.qty)}</td><td>${esc(x.unit)}</td>${c ? `<td class="n">${fm(x.avg, 2)}</td><td class="n">${fm(x.cost)}</td>` : ""}<td class="n">${fm(x.p1)}</td><td class="n">${fm(x.value)}</td></tr>`))}
+      <p style="text-align:right">${all.length} รายการ${c ? ` · รวมทุนก่อน VAT ${fm(data.totals.cost)}` : ""} · มูลค่า ${fm(data.totals.value)}</p></div>`);
   });
   await load();
-  $("#qq").focus();
+  $("#f_name").focus();
 }
 
 // ---------- transfer between branches ----------
