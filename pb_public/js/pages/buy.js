@@ -17,6 +17,17 @@ const localMonth = (iso) => {
   const d = iso ? new Date(String(iso).replace(" ", "T")) : new Date();
   return isNaN(d) ? "" : `${d.getFullYear()}-${p2(d.getMonth() + 1)}`;
 };
+// Fixing a bill whose goods were partly sold can push the stock below zero: ask, then save anyway (force)
+async function negRetry(call) {
+  try {
+    return await call(false);
+  } catch (err) {
+    if (!/^NEGSTOCK/.test(err.message || "")) throw err;
+    const msg = err.message.replace(/^NEGSTOCK\s*/, "").replace(/\.$/, "");
+    if (!(await confirmBox(`${msg}\nเพราะของจากบิลนี้ขายออกไปแล้วบางส่วน บันทึกต่อไหม? (ตรวจนับแล้วปรับสต็อกภายหลังได้)`, "บันทึกต่อ"))) return null;
+    return call(true);
+  }
+}
 const PAY_BUY = [["cash", "เงินสด"], ["transfer", "โอน"], ["cheque", "เช็ค"], ["card", "บัตร"]];
 const VAT_KIND = [["exclude", "ราคาสินค้า ยังไม่รวมภาษี (แยกนอก)"], ["include", "ราคาสินค้า รวมภาษีแล้ว (รวมใน)"]];
 
@@ -58,7 +69,10 @@ export async function render(app) {
     });
     for (const it of items) {
       if (!it.expand?.product) continue;
-      s.lines.push({ product: it.expand.product, units: await loadUnits(it.product), unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, dec: !!it.expand.product.allow_decimal || it.qty % 1 !== 0 });
+      const units = await loadUnits(it.product);
+      // a unit the product no longer has (old SabuySoft bill): keep it with the bill's own unit size
+      if (it.unit !== it.expand.product.unit && !units.some((u) => u.name === it.unit)) units.push({ name: it.unit, factor: it.factor || 1 });
+      s.lines.push({ product: it.expand.product, units, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: it.disc_pct, dec: !!it.expand.product.allow_decimal || it.qty % 1 !== 0 });
     }
   } else {
     try {
@@ -496,7 +510,8 @@ export async function render(app) {
       price_only: priceOnly,
       lines: s.lines.map((l) => ({ product: l.product.id, unit: l.unit, qty: Number(l.qty), price: Number(l.price) || 0, disc_pct: Number(l.disc_pct) || 0 })),
     };
-    const r = await api(editing ? `/pos/purchases/${editing.id}/edit` : "/pos/purchases", { method: "POST", body });
+    const r = await negRetry((force) => api(editing ? `/pos/purchases/${editing.id}/edit` : "/pos/purchases", { method: "POST", body: { ...body, force } }));
+    if (!r) return;
     toast(editing ? `แก้ไขบิลซื้อ ${r.doc_no} แล้ว (Edit Count ${r.edit_count})` : `บันทึกบิลซื้อ ${r.doc_no} ยอด ${fm(r.total)} แล้ว`, "ok");
     if (editing) {
       location.hash = `#/purchases?id=${r.id}`;
@@ -716,8 +731,8 @@ export async function renderList(app) {
       body: `<p>สินค้าในบิลนี้จะถูกตัดออกจากสต็อก บิลยังเก็บไว้ในสถานะ "ยกเลิก"</p><label>เหตุผล<input name="reason" required autofocus></label>`,
       buttons: [{ label: "ไม่ยกเลิก", value: null }, { label: "ยืนยันยกเลิกบิล", cls: "d", submit: true }],
       async onSubmit(dlg) {
-        await api(`/pos/purchases/${p.id}/void`, { method: "POST", body: { reason: $("[name=reason]", dlg).value } });
-        return true;
+        const r = await negRetry((force) => api(`/pos/purchases/${p.id}/void`, { method: "POST", body: { reason: $("[name=reason]", dlg).value, force } }));
+        return r ? true : false;
       },
     });
     if (ok) { toast("ยกเลิกบิลซื้อแล้ว"); load(); }

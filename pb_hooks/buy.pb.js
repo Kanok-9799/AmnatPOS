@@ -50,7 +50,7 @@ routerAdd(
     $app.runInTransaction((tx) => {
       const pu = tx.findRecordById("purchases", e.request.pathValue("id"));
       if (pu.getString("status") !== "active") throw new BadRequestError("บิลนี้ถูกยกเลิกไปแล้ว");
-      buy.removeStock(tx, pu, e.auth.id, "ยกเลิกบิลซื้อ " + pu.getString("doc_no"));
+      buy.removeStock(tx, pu, e.auth.id, "ยกเลิกบิลซื้อ " + pu.getString("doc_no"), !!body.force);
       pu.set("status", "void");
       if (body.reason) pu.set("comment", (pu.getString("comment") ? pu.getString("comment") + " | " : "") + "ยกเลิก: " + String(body.reason).slice(0, 200));
       tx.save(pu);
