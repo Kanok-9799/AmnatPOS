@@ -90,7 +90,7 @@ export async function renderPassword(app) {
 export async function renderBackup(app) {
   app.innerHTML = `<h2>สำรองฐานข้อมูล</h2><div class="card"><p>ระบบสำรองให้อัตโนมัติวันละครั้งหลัง 20:00 น. (เก็บ 60 ไฟล์ล่าสุด) เก็บไว้บนเซิร์ฟเวอร์ (/opt/amnatpos/backups) ชื่อไฟล์มีวันที่และเวลา และส่งสำเนาขึ้น Google Drive ได้ตามด้านล่าง</p>
     <p><button id="bk" class="p big" ${auth.can("BackupDatabase") ? "" : "disabled"}>สำรองตอนนี้</button></p><p id="res" class="mut"></p>
-    <p class="mut">กู้คืน: ผู้ดูแลระบบทำจากหน้าแดชบอร์ดของเซิร์ฟเวอร์ (ระบบสำรองไฟล์ปัจจุบันไว้ให้ก่อนทุกครั้ง)</p></div><div id="drive"></div>`;
+    <p class="mut">กู้คืน: ผู้ดูแลระบบทำจากหน้าแดชบอร์ดของเซิร์ฟเวอร์</p></div><div id="drive"></div>`;
   import("./drive.js").then((m) => m.renderDrive($("#drive")));
   $("#bk").addEventListener("click", async (e) => {
     e.target.disabled = true;
