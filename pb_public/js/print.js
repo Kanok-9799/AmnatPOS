@@ -14,7 +14,7 @@ export const paper = {
   set: (v) => localStorage.setItem(PAPER_KEY, v),
 };
 
-async function doPrint(html) {
+export async function doPrint(html) {
   const area = $("#print-area");
   area.innerHTML = html;
   // wait for the logo (cached after the first time) so it is on the paper; never more than 1.5 s

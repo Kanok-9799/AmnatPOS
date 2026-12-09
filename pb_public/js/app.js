@@ -97,7 +97,7 @@ const MENU = [
   { t: "Buy (ซื้อ)", p: "GroupBuy", items: [
     { t: "Buy (ซื้อสินค้า)", h: "#/buy", p: "Buy" },
     { t: "Buy View (รายการซื้อสินค้า)", h: "#/purchases", p: "BuyDetail" },
-    S("Buy Item View (รายการซื้อ แยกตามสินค้า)", 1),
+    { t: "Buy Item View (รายการซื้อ แยกตามสินค้า)", h: "#/purchase-items", p: "BuyItemDetail" },
     "-",
     S("Purchase Order (สั่งซื้อสินค้า)", 2),
     S("Purchase Order View (รายการสั่งซื้อสินค้า)", 2),
@@ -202,6 +202,7 @@ const ROUTES = {
   "/shift": () => import("./pages/shift.js"),
   "/buy": () => import("./pages/buy.js"),
   "/purchases": () => import("./pages/buy.js").then((m) => ({ render: m.renderList })),
+  "/purchase-items": () => import("./pages/buy.js").then((m) => ({ render: m.renderItems })),
   "/stock": () => import("./pages/stock.js"),
   "/moves": () => import("./pages/stock.js").then((m) => ({ render: m.renderMoves })),
   "/loans": () => import("./pages/loans.js"),

@@ -515,3 +515,83 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .alform .alload select { padding: 2px 4px; font-size: 14px; max-width: 220px; }
 .alform .alclose { background: #ff4433; color: #fff; border-color: #b2190c !important; min-width: 120px; }
 .alform .sp { flex: 1; }
+
+/* ---------- Buy / Buy View / Buy Item View: laid out like SabuySoft's light-cyan buy windows ---------- */
+:root { --cyan: #aeeef2; --cyan2: #c9f5f7; }
+.sell.buy { grid-template-rows: auto auto 1fr auto auto; background: var(--cyan); }
+.buy .bhead { display: grid; gap: 4px; }
+.buy .hrow { display: flex; gap: 8px; align-items: end; }
+.buy .hrow .f label { display: block; font-size: 13px; white-space: nowrap; }
+.buy .hrow .f label.r { text-align: right; }
+.buy .hrow .f input, .buy .hrow .f select { width: 100%; }
+.buy .hrow .sp { flex: 1; }
+.buy .supbtn { background: #ffff33; border: 1px solid #b3a900; font-weight: 700; padding: 3px 10px; }
+.buy .w-sup { width: 380px; } .buy .w-sup input { cursor: pointer; background: #fff; }
+.buy .w-bill { width: 200px; } .buy .w-dt { width: 200px; } .buy .w-po { width: 120px; } .buy .w-tm { width: 150px; }
+.buy .w-id { width: 110px; } .buy .w-tax { width: 150px; } .buy .w-cr { width: 100px; } .buy .w-vt { width: 240px; }
+.buy .w-cur { width: 180px; } .buy .w-ex { width: 230px; } .buy .w-cm { flex: 1; }
+.buy .scan { background: transparent; }
+.buy .scan .count-sp { flex: 1; }
+.buy .scan .count { margin-left: 8px; }
+.buy .lines th { background: #e8eef6; }
+.buy .bottom { min-height: 300px; grid-template-columns: 1fr 410px; }
+.buy .left { grid-template-rows: auto auto 1fr; }
+.buy .ybtn { background: #fff8c4; border: 1px solid #d8c66a; }
+.buy .pinkbtn { background: #ff99dd; border: 1px solid #d066b0; }
+.buy .banner { display: flex; align-items: center; justify-content: center; background: var(--cyan2); border: 1px solid #7cc; font: 700 clamp(40px, 5.5vw, 90px)/1 Arial, sans-serif; color: #000; }
+.buy .bsum { grid-template-columns: 1fr 150px; background: #fff; border: 1px solid #9cc; }
+.buy .bsum .hm { font-size: 13px; padding: 2px 4px; }
+.buy .bsum .k { text-align: left; padding-left: 14px; font-size: 13px; }
+.buy .bsum .pct { width: 70px; display: inline-block; margin-left: 6px; }
+.buy .bsum .grandlb { grid-column: auto; }
+.buy .bsum .grand { grid-column: auto; background: #fff; color: #e00020; font-size: 34px; border: 1px solid #ccc; }
+.buy .foot { display: flex; gap: 6px; }
+.buy .foot .status { flex: 1; }
+.buy .foot button { width: 190px; font-size: 16px; padding: 6px; }
+
+.bview { display: grid; gap: 4px; padding: 6px 8px; background: var(--cyan); height: calc(100vh - 50px); font-size: 14px;
+  grid-template-rows: auto auto minmax(160px, 1fr) auto auto auto minmax(140px, 1fr) auto; }
+.bview.bitems { grid-template-rows: auto auto 1fr auto auto; }
+.bview input, .bview select { padding: 3px 6px; font-size: 14px; }
+.bview .n { text-align: right; } .bview .c { text-align: center; }
+.bview .vtop { display: flex; gap: 10px; align-items: flex-start; }
+.bview .vfilter { flex: 1; }
+.bview .vtabs { display: flex; gap: 2px; }
+.bview .vtabs button { border-radius: 6px 6px 0 0; border: 1px solid #8cc; border-bottom: 0; background: #def; padding: 3px 10px; }
+.bview .vtabs button.on { background: var(--cyan2); font-weight: 700; }
+.bview .vpane { display: flex; gap: 8px; align-items: end; background: var(--cyan2); border: 1px solid #8cc; padding: 6px 8px; min-height: 56px; }
+.bview .vpane[hidden] { display: none; }
+.bview .vpane label, .bview .vdate label, .bview .ifilter label { font-size: 13px; display: flex; flex-direction: column; }
+.bview .vpane .grow { flex: 1; }
+.bview .vdate { display: grid; gap: 4px; width: 230px; }
+.bview .vdate select { width: auto; display: inline; margin-left: 6px; }
+.bview .vcap { display: flex; justify-content: space-between; align-items: center; }
+.bview .vgrid { overflow: auto; background: #fff; border: 1px solid #8aa; }
+.bview .vgrid table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.bview .vgrid th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; position: sticky; top: 0; border-right: 1px solid #d0d7e0; }
+.bview .vgrid td { padding: 2px 6px; white-space: nowrap; border-right: 1px solid #eee; }
+.bview .vgrid tr.sel td { background: #c9d3e0; }
+.bview .vgrid tr.grp td { background: #eef6e8; }
+.bview .vgrid .pager { position: sticky; left: 0; }
+.bview .vbtns { display: flex; gap: 4px; align-items: stretch; }
+.bview .vbtns .sp { flex: 1; }
+.bview .vbtns button { padding: 4px 12px; }
+.bview .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; }
+.bview .ic i { font-style: normal; font-weight: 900; color: #2a6ad0; } .bview .ic i.r { color: #e0301e; }
+.bview .pinkbtn { background: #ffb3d9; border: 1px solid #d888b0; }
+.bview .gbtn { background: #b9f5b9; border: 1px solid #6c6; }
+.bview .bbtn { background: #b3dcff; border: 1px solid #6ab; }
+.bview .apbtn { background: #e6b3ff; border: 1px solid #a6c; color: #1a8a1a; font-weight: 900; width: 46px; }
+.bview .vclose { display: flex; justify-content: flex-end; }
+.bview .closebtn { background: #ffe0e0; border: 1px solid #d88; color: #c00; font-size: 16px; padding: 5px 30px; }
+.bview .ifilter { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; }
+.bview .ifilter .br { flex-basis: 100%; height: 0; }
+.bview .ifilter .ck > span { display: flex; gap: 4px; align-items: center; }
+.bview .ifilter .ck input[type=checkbox] { width: auto; }
+.bview .ifilter input:not([type=checkbox]), .bview .ifilter select { min-width: 150px; }
+.bview .ifilter label select#f_df { min-width: 0; display: inline; }
+.bview .dl { display: flex; gap: 6px; align-items: center; }
+.bview .dl select, .bview .ifilter .dl select { width: auto; min-width: 0; flex: 1; padding: 1px 4px; }
+.bview .vcap label.chk { display: inline-flex; gap: 4px; align-items: center; margin: 0 0 0 12px; }
+.bview .vcap label.chk input { width: auto; }
+.bview .vgrid table.kv { width: auto; min-width: 420px; }

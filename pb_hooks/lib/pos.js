@@ -342,4 +342,4 @@ function billTotals(lines, opt) {
   return { subtotal, discount_amt: discount, charge_amt: charge, before_vat: beforeVat, vat_amt: vat, total };
 }
 
-module.exports = { r2, r4, num, role, isManager, can, need, isTodayTH, getSettings, nextDocNo, resolveBranch, resolveSaleBranch, branchQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };
+module.exports = { r2, r4, num, role, isManager, can, need, isTodayTH, getSettings, nextDocNo, resolveBranch, resolveSaleBranch, branchQty, setStockQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };
