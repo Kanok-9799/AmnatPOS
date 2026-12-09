@@ -762,3 +762,36 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 
 .bview.adjv { background: #fde0b6; grid-template-rows: auto auto minmax(160px, 1.3fr) auto auto minmax(140px, 1fr) auto; }
 .bview.adjv .vpane { background: #fde0b6; border-color: #e0b080; }
+/* Credit Note Customer: khaki page, violet banner (SabuySoft) */
+.cns.ccn { background: #eee8aa; }
+.cns.ccn .lines { border-color: #b9a96a; }
+.cns.ccn .hist { background: #fbf8dc; border-color: #c9b97a; }
+.cns.ccn .csum { border-color: #c9b97a; }
+.cns.ccn .banner { background: #ee82ee; border-color: #c060c0; }
+.bview.cnv.ccv { background: #eee8aa; }
+.bview.cnv.ccv .vpane { background: #f8f4cc; border-color: #c9b97a; }
+.bview.cnv.ccv .gbar { background: #ee82ee; }
+/* Sell screen in Quotation mode: green like SabuySoft */
+.sell.qmode { background: #c8f5c8; }
+.sell .qbanner { background: #7cdc7c; border: 1px solid #3a3; color: #063; font: 700 26px/1.2 Arial, sans-serif; text-align: center; padding: 4px; }
+/* Sell View / Sell Item View: pink (SabuySoft); Quotation View: green */
+.bview.sv, .bview.sitems { background: #ffd1e6; }
+.bview.sv .vpane { background: #ffe6f1; border-color: #d9a; }
+.bview.sv .vtabs button, .bview.sitems .vtabs button { background: #fff0f6; border-color: #d9a; }
+.bview.sv .vtabs button.on { background: #ffe6f1; }
+.bview.sv .vtabs button:disabled { color: #999; }
+.bview.sitems { grid-template-rows: auto auto 1fr auto auto; }
+.bview.sitems .vpane { background: #b9f0b9; border-color: #6c6; }
+.bview.sitems .vtabs button.on { background: #b9f0b9; }
+.bview.sitems .vpane .ck > span { display: flex; gap: 4px; align-items: center; }
+.bview.sitems .vpane .ck input[type=checkbox] { width: auto; }
+.bview.qv { background: #b9f0b9; }
+.bview.qv .vpane { background: #dcf8dc; border-color: #6c6; }
+.bview.qv .vtabs button { background: #effcef; border-color: #6c6; } .bview.qv .vtabs button.on { background: #dcf8dc; }
+.bview td.low { color: #c00; }
+/* Sell Billing Note: khaki like SabuySoft */
+.cns.bn .banner { background: #f0d878; border-color: #c9a93a; font-size: clamp(22px, 2.6vw, 40px); }
+.cns.bn .cleft { grid-template-rows: auto 1fr; }
+.cns.bn .bnsum { background: #fbf8dc; border: 1px solid #c9b97a; padding: 6px 10px; }
+.cns.bn tr.cnline td { color: #a0008a; }
+.cns.bn .auto-chk { font-size: 12px; } .cns.bn .auto-chk input { width: auto; }

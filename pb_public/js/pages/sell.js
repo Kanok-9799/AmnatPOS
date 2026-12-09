@@ -21,6 +21,7 @@ export async function render(app) {
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
   const editId = qs.get("edit");
   const quoteId = qs.get("quote");
+  const cloneId = qs.get("clone"); // Sell View > Clone: a new bill with the same lines
   const urlMode = ["delivery", "quote"].includes(qs.get("mode")) ? qs.get("mode") : "sale";
 
   const blank = () => ({
@@ -87,6 +88,10 @@ export async function render(app) {
     fromQuote = await col("sales").get(quoteId, { expand: "customer" });
     s = await loadDoc(fromQuote);
     s.mode = urlMode === "quote" ? "sale" : urlMode;
+  } else if (cloneId) {
+    const src = await col("sales").get(cloneId, { expand: "customer" });
+    s = await loadDoc(src);
+    s.mode = urlMode;
   } else {
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
@@ -190,6 +195,7 @@ export async function render(app) {
           <button type="button" id="lastPrice" class="pinkbtn">Last Sell Price</button>
           <div class="status" id="status"></div>
         </div>
+        <div class="qbanner" id="qbanner" hidden>Quotation (เสนอราคา)</div>
         <div class="bigtotal" id="big">0.00</div>
       </div>
       <div class="right">
@@ -531,11 +537,12 @@ export async function render(app) {
     if (s.mode === "quote") {
       const qr = await dialog({
         title: `บันทึกใบเสนอราคา ${fm(t.total)} บาท`,
-        body: `<label>ยืนราคา (วัน)<input id="vd" type="number" min="1" value="30" autofocus></label>
+        body: `<label>ยืนราคา (วัน)<input id="vd" type="number" min="1" value="${(editing || fromQuote)?.quote_days || 30}" autofocus></label>
+          <label>Contact Name (ชื่อผู้ติดต่อ)<input id="ctn" value="${esc((editing || fromQuote)?.contact_name || "")}"></label>
           ${select("พิมพ์", "print", [["quote", "ใบเสนอราคา A4"], ["none", "ไม่พิมพ์"]], "quote", 'id="pr"')}`,
         buttons: [{ label: "กลับไปแก้ไข", value: null }, { label: "บันทึก", value: "ok", cls: "p", submit: true }],
         onSubmit: async (dlg) => {
-          const res = await api("/pos/sales", { method: "POST", body: { ...docBody(), valid_days: Number($("#vd", dlg).value) || 30 } });
+          const res = await api("/pos/sales", { method: "POST", body: { ...docBody(), valid_days: Number($("#vd", dlg).value) || 30, contact_name: $("#ctn", dlg).value.trim() } });
           return { res, print: $("#pr", dlg).value };
         },
       });
@@ -814,6 +821,8 @@ export async function render(app) {
   const MODE_TEXT = { sale: "บิลขาย", delivery: "ใบส่งของ", quote: "ใบเสนอราคา" };
   // the kind of document comes from the menu (ขาย > ใบส่งของ / ใบเสนอราคา); the screen stays the same
   function paintMode() {
+    app.querySelector(".sell")?.classList.toggle("qmode", s.mode === "quote");
+    if ($("#qbanner")) $("#qbanner").hidden = s.mode !== "quote";
     if (s.mode !== "sale" || editing) status(editing ? `กำลังแก้ไข ${MODE_TEXT[s.mode]} ${editing.doc_no}` : `กำลังทำ ${MODE_TEXT[s.mode]}`);
   }
   // which shop sells: its stock, VAT registration and bill type

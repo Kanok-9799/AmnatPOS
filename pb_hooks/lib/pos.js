@@ -46,7 +46,7 @@ function getSettings(app) {
 }
 
 // ---------- document numbers: e.g. IV691207-001 (Thai year) ----------
-const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", sale_do: "DO", quote: "QT", purchase: "RC", produce: "PD", cn_supplier: "CNS", adjust: "AJ", transfer: "TR", loan: "LN" };
+const DEFAULT_PREFIX = { sale_abb: "ABB", sale_iv: "IV", sale_cash: "CS", sale_do: "DO", quote: "QT", purchase: "RC", produce: "PD", cn_supplier: "CNS", cn_customer: "CN", billing_note: "BN", adjust: "AJ", transfer: "TR", loan: "LN" };
 
 function nextDocNo(app, docType, branchId, when) {
   const t = new Date((when ? new Date(when).getTime() : Date.now()) + TH_OFFSET_MS);
@@ -116,7 +116,7 @@ function nextDocNo(app, docType, branchId, when) {
   app.save(seq);
   return no;
 }
-const DOC_TABLE = { sale_abb: "sales", sale_iv: "sales", sale_cash: "sales", sale_do: "sales", quote: "sales", purchase: "purchases", produce: "produces", cn_supplier: "supplier_cns", adjust: "stock_moves", transfer: "stock_moves", loan: "loans" };
+const DOC_TABLE = { sale_abb: "sales", sale_iv: "sales", sale_cash: "sales", sale_do: "sales", quote: "sales", purchase: "purchases", produce: "produces", cn_supplier: "supplier_cns", cn_customer: "customer_cns", billing_note: "billing_notes", adjust: "stock_moves", transfer: "stock_moves", loan: "loans" };
 
 // ---------- branches ----------
 // Which branch a request works in: the user's own branch, or another one they may log in to

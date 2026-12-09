@@ -123,6 +123,11 @@ routerAdd(
         old = tx.findRecordById("sales", body.replaces);
         if (old.getString("status") !== (isQuote ? "quote" : "active")) throw new BadRequestError("เอกสารนี้ถูกยกเลิก แก้ไข หรือใช้ไปแล้ว");
         if (!isQuote && !pos.isTodayTH(old.getString("date"))) pos.need(auth, "EditCancelSellWhenNotCurrentDay", "ไม่มีสิทธิ์แก้ไขบิลขายย้อนหลัง (ไม่ใช่บิลของวันนี้)");
+      {
+        const cnRef = tx.findRecordsByFilter("customer_cns", "sale = {:s} && status = 'active'", "", 1, 0, { s: old.id });
+        if (cnRef.length) throw new BadRequestError("บิลนี้มีใบลดหนี้ " + cnRef[0].getString("doc_no") + " อ้างอยู่ ให้ยกเลิกใบลดหนี้ก่อน แล้วค่อยแก้บิล");
+        if (old.getString("recv_method")) throw new BadRequestError("บิลนี้เก็บเงินแล้ว (Receive) ให้กด Cancel Receive ที่หน้ารายการขายก่อน แล้วค่อยแก้บิล");
+      }
         pos.reverseMoves(tx, "sales", old.id, "sale_void", auth.id);
         old.set("status", "replaced");
         tx.save(old);
@@ -218,6 +223,8 @@ routerAdd(
           : creditDays ? new Date(new Date(when).getTime() + creditDays * 86400000).toISOString() : "",
         from_quote: quote ? quote.id : old ? old.getString("from_quote") : "",
         po_no: String(body.po_no || ""),
+        contact_name: String(body.contact_name || "").slice(0, 200),
+        quote_days: isQuote ? parseInt(body.valid_days) || 30 : old ? old.getInt("quote_days") : quote ? quote.getInt("quote_days") : 0,
         comment: String(body.comment || ""),
         bill_tax_id: String(body.bill_tax_id || "").slice(0, 20),
         bill_rd_branch: String(body.bill_rd_branch || "").slice(0, 100),
@@ -293,6 +300,11 @@ routerAdd(
       else {
         pos.need(e.auth, "CancelSell", "ไม่มีสิทธิ์ยกเลิกบิลขาย");
         if (!pos.isTodayTH(sale.getString("date"))) pos.need(e.auth, "EditCancelSellWhenNotCurrentDay", "ไม่มีสิทธิ์ยกเลิกบิลขายย้อนหลัง (ไม่ใช่บิลของวันนี้)");
+      }
+      {
+        const cnRef = tx.findRecordsByFilter("customer_cns", "sale = {:s} && status = 'active'", "", 1, 0, { s: sale.id });
+        if (cnRef.length) throw new BadRequestError("บิลนี้มีใบลดหนี้ " + cnRef[0].getString("doc_no") + " อ้างอยู่ ให้ยกเลิกใบลดหนี้ก่อน แล้วค่อยยกเลิกบิล");
+        if (sale.getString("recv_method")) throw new BadRequestError("บิลนี้เก็บเงินแล้ว (Receive) ให้กด Cancel Receive ที่หน้ารายการขายก่อน แล้วค่อยยกเลิกบิล");
       }
       pos.reverseMoves(tx, "sales", sale.id, "sale_void", e.auth.id);
       sale.set("status", "void");
