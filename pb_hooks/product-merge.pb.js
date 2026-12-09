@@ -161,3 +161,52 @@ routerAdd(
   },
   $apis.requireAuth("users")
 );
+
+// Delete junk products for good (AmnatPOS): only products already cancelled, whose name is exactly the one given,
+// and that have no history at all (no bill, purchase, stock move, lot, loan, removed line, stock left, merged record).
+// Their own units, extra barcodes, stock alerts and empty stock rows go with them. dry: true only counts.
+// The database is backed up first. Admins only.
+routerAdd(
+  "POST",
+  "/api/pos/products/purge",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    // permanent delete: admins only, like deleting a product record (products deleteRule)
+    if (e.auth?.getString("role") !== "admin") throw new ForbiddenError("ลบสินค้าถาวรได้เฉพาะผู้ดูแลระบบ (admin)");
+    const body = e.requestInfo().body || {};
+    const name = String(body.name || "").trim();
+    if (!name) throw new BadRequestError("ใส่ชื่อสินค้าที่จะลบ");
+    const OWN = new Set(["product_units", "join_barcodes", "product_alerts", "branch_stock"]);
+    const pCol = $app.findCollectionByNameOrId("products");
+    const refs = [];
+    for (const c of $app.findAllCollections()) {
+      for (const f of c.fields) if (f.type() === "relation" && f.collectionId === pCol.id && !OWN.has(c.name)) refs.push([c.name, f.name]);
+    }
+    const rows = arrayOf(new DynamicModel({ id: "" }));
+    $app.db().newQuery("SELECT id FROM products WHERE active = FALSE AND lower(trim(name)) = lower({:n})").bind({ n: name }).all(rows);
+    const count = (sql, id) => {
+      const r = new DynamicModel({ n: 0 });
+      $app.db().newQuery(sql).bind({ id }).one(r);
+      return r.n;
+    };
+    const ok = [];
+    let kept = 0;
+    for (const r of rows) {
+      let used = refs.some(([t, f]) => count(`SELECT COUNT(*) AS n FROM ${t} WHERE ${f} = {:id}`, r.id) > 0);
+      if (!used) used = count("SELECT COUNT(*) AS n FROM branch_stock WHERE product = {:id} AND qty != 0", r.id) > 0;
+      if (used) kept++;
+      else ok.push(r.id);
+    }
+    if (body.dry) return e.json(200, { found: rows.length, deletable: ok.length, kept });
+    let backup = "";
+    if (ok.length) backup = require(`${__hooks}/lib/backup.js`).backupNow(true);
+    $app.runInTransaction((tx) => {
+      for (const id of ok) {
+        for (const t of OWN) for (const x of tx.findRecordsByFilter(t, "product = {:id}", "", 0, 0, { id })) tx.delete(x);
+        tx.delete(tx.findRecordById("products", id));
+      }
+    });
+    return e.json(200, { found: rows.length, deleted: ok.length, kept, backup });
+  },
+  $apis.requireAuth("users")
+);

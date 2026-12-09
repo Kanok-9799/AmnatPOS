@@ -2,7 +2,7 @@
 // Search fields on top, Product Detail grid + Join Barcode (บาร์โค้ดร่วม) on the right,
 // buttons, then Unit Detail (รายการหน่วย) of the selected product with its own buttons.
 // Keys like SabuySoft: 1-4 unit buttons, 6/7 add/delete join barcode (when not typing in a field).
-import { auth, col, q } from "../api.js";
+import { api, auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
 import { productDuplicateWindow } from "./product-dups.js";
 import { wheelPaging, sortableHeads } from "../paging.js";
@@ -70,6 +70,7 @@ export async function render(app) {
         <button type="button" id="b_xedit" class="ic pinkbtn"><i>✎</i> แก้ไขจาก Excel</button>
         <button type="button" id="b_vol" class="violet">Extra Volume</button>
         ${mgr ? `<button type="button" id="b_pics" class="xbtn" title="AmnatPOS: ตั้งชื่อไฟล์รูปเป็นรหัสสินค้าหรือบาร์โค้ด">ใส่รูปหลายไฟล์</button>` : ""}
+        ${auth.isAdmin ? `<button type="button" id="b_purge" class="xbtn" title="AmnatPOS: ลบสินค้าที่ยกเลิกแล้วและไม่มีประวัติ ออกถาวร">ลบสินค้าขยะถาวร</button>` : ""}
         ${mgr ? `<button type="button" id="b_pdup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจสินค้าซ้ำ / รวมสินค้า</button>` : ""}
         <span class="gap"></span>
         <button type="button" id="b_raw" class="lime">Raw Material (กำหนดวัตถุดิบที่ใช้ผลิต)</button>
@@ -435,6 +436,24 @@ export async function render(app) {
   paintUnits();
   paintJoins();
   $("#f_name").focus();
+  // delete junk products for good: cancelled, exactly this name, no history (the server checks and backs up first)
+  async function purge() {
+    const name = await dialog({
+      title: "ลบสินค้าขยะถาวร",
+      body: `<label>ชื่อสินค้า (ต้องตรงทั้งชื่อ)<input id="pname" value="c" required autofocus></label>
+        <p class="mut">ลบเฉพาะสินค้าที่ <b>ยกเลิกแล้ว</b> ชื่อตรงกันทุกตัวอักษร และ <b>ไม่มีประวัติเลย</b> (ไม่มีบิลขาย ซื้อ ความเคลื่อนไหวสต็อก หรือสต็อกคงเหลือ) ตัวที่มีประวัติจะถูกข้ามไว้ · โปรแกรมสำรองฐานข้อมูลก่อนลบทุกครั้ง</p>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "ตรวจดูก่อน", cls: "p", submit: true }],
+      onSubmit: (dlg) => $("#pname", dlg).value.trim(),
+    });
+    if (!name) return;
+    const pre = await api("/pos/products/purge", { method: "POST", body: { name, dry: true } });
+    if (!pre.deletable) return toast(pre.found ? `พบ ${pre.found} รายการ แต่ทุกตัวมีประวัติ จึงลบไม่ได้` : `ไม่พบสินค้าที่ยกเลิกแล้วชื่อ "${name}"`, "err");
+    if (!(await confirmBox(`ลบสินค้าชื่อ "${name}" ถาวร ${pre.deletable} รายการ?${pre.kept ? `\n(ข้ามตัวที่มีประวัติ ${pre.kept} รายการ)` : ""}\nลบแล้วเอาคืนได้จากไฟล์สำรองที่ทำก่อนลบเท่านั้น`, "ลบถาวร"))) return;
+    const r = await api("/pos/products/purge", { method: "POST", body: { name } });
+    toast(`ลบแล้ว ${r.deleted} รายการ${r.kept ? ` · ข้ามตัวที่มีประวัติ ${r.kept}` : ""}`);
+    if (items.length) await search();
+  }
+  $("#b_purge")?.addEventListener("click", () => purge().catch((e) => toast(e.message, "err")));
   $("#b_pics")?.addEventListener("click", () => bulkPics().catch((e) => toast(e.message, "err")));
   return () => {
     document.removeEventListener("keydown", onKey);
