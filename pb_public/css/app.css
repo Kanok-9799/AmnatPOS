@@ -426,6 +426,11 @@ th.desc::after { content: " ▼"; font-size: 10px; color: #c62828; }
 @keyframes busyspin { to { transform: rotate(360deg); } }
 html.busy, html.busy * { cursor: progress !important; }
 .titlebar .brand img { height: 16px; vertical-align: -3px; margin-right: 4px; }
+.login .install { display: block; width: 100%; margin-top: 12px; padding: 8px; border: 1px solid var(--blue, #1565c0); border-radius: 7px; background: #e8f0fe; color: var(--blue, #1565c0); font-weight: bold; }
+.login .install:hover { background: #d2e3fc; }
+.login .install-help { margin-top: 10px; font-size: 13px; color: #555; }
+.login .install-help summary { cursor: pointer; color: var(--blue, #1565c0); }
+.login .install-help ol { margin: 6px 0 0; padding-left: 20px; }
 .login .login-logo { display: block; width: 260px; max-width: 100%; margin: 0 auto 6px; }
 .rcpt .plogo { display: block; width: 46mm; margin: 0 auto 2px; }
 .rcpt.w58 .plogo { width: 38mm; }

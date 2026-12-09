@@ -16,6 +16,28 @@ const autoFs = () => {
 document.addEventListener("pointerdown", autoFs, true);
 document.addEventListener("keydown", (e) => e.key !== "Escape" && autoFs(), true);
 
+// Install as an app with one click (owner's request). Chrome/Edge fire beforeinstallprompt when the site can be
+// installed and is not installed yet; keep it and show the button on the login page. Steps stay there in case it doesn't.
+let installEvt = null;
+const runningAsApp = () => matchMedia("(display-mode: fullscreen), (display-mode: standalone), (display-mode: minimal-ui)").matches;
+const paintInstall = () => {
+  const b = document.getElementById("installBtn");
+  if (b) b.hidden = !installEvt || runningAsApp();
+  const h = document.getElementById("installHelp");
+  if (h) h.hidden = runningAsApp();
+};
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvt = e;
+  paintInstall();
+});
+window.addEventListener("appinstalled", () => {
+  installEvt = null;
+  paintInstall();
+  toast("ติดตั้งแล้ว เปิดได้จากไอคอน AmnatPOS บนเดสก์ท็อป", "ok");
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
 // Menu bar copied item for item from SabuySoft (File, Data, Buy, Stock, Sell, Money, Report, Windows, Help)
 // so staff find everything where it used to be and nothing is forgotten when screens are reworked later.
 // h: page; soon: phase it is planned for (opens a placeholder page); off: greyed out like in SabuySoft;
@@ -398,7 +420,22 @@ async function renderLogin() {
       <button type="button" id="regBtn" title="พนักงานใหม่ขอใช้งาน ผู้ดูแลต้องอนุมัติก่อนจึงเข้าได้">ลงทะเบียน (Sign up)</button>
       <a class="btn adm" id="adminBtn" href="/_/" target="_blank" rel="noopener" title="ผู้ดูแลระบบ (superuser) เข้าหน้าจัดการฐานข้อมูล PocketBase แยกจากพนักงาน">Admin</a>
     </div>
-    ${needSetup ? `<p class="mut">ยังไม่มีร้านในระบบ กด "สร้างร้าน" เพื่อตั้งค่าครั้งแรกก่อน</p>` : ""}</form>`;
+    ${needSetup ? `<p class="mut">ยังไม่มีร้านในระบบ กด "สร้างร้าน" เพื่อตั้งค่าครั้งแรกก่อน</p>` : ""}
+    <button type="button" id="installBtn" class="install" hidden>📥 ติดตั้งเป็นแอปบนเครื่องนี้ (กดครั้งเดียว)</button>
+    <details id="installHelp" class="install-help"><summary>วิธีติดตั้งเป็นแอป</summary><ol>
+      <li>เปิดเว็บใน Chrome หรือ Edge</li>
+      <li>กดไอคอน "ติดตั้ง" ที่ท้ายช่อง URL (หรือเมนู ⋮ &gt; แคสต์ บันทึก และแชร์ &gt; ติดตั้งหน้าเว็บเป็นแอป)</li>
+      <li>จะได้ไอคอน AmnatPOS ที่มีโลโก้บริษัทบนเดสก์ท็อป กดเปิดแล้วเต็มจอทันที</li>
+    </ol></details></form>`;
+  paintInstall();
+  $("#installBtn").addEventListener("click", async () => {
+    if (!installEvt) return;
+    const ev = installEvt;
+    installEvt = null;
+    ev.prompt();
+    await ev.userChoice.catch(() => null);
+    paintInstall();
+  });
   googleProvider().then((g) => {
     if (!g) return;
     $("#gbox").hidden = false;
