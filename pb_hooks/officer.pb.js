@@ -66,12 +66,14 @@ onRecordDeleteRequest((e) => {
 }, "users");
 
 // Officer details (pay, ID card, address, rights) are shown only to the person and to those with the
-// Officer menu right; everyone else (e.g. a bill showing who sold it) sees name and code only.
+// Officer menu right (an admin's only to admins); everyone else (e.g. a bill showing who sold it) sees name and code only.
 onRecordEnrich((e) => {
   const auth = e.requestInfo && e.requestInfo.auth;
   if (!e.requestInfo || e.requestInfo.hasSuperuserAuth && e.requestInfo.hasSuperuserAuth()) return e.next();
   const self = auth && auth.id === e.record.id;
-  if (!self && !require(`${__hooks}/lib/perms.js`).can(auth, "Officer")) {
+  // the owner / admins: their personal details and rights are for admins only, whatever rights others have
+  const adminRec = e.record.getString("role") === "admin" && !(auth && auth.getString("role") === "admin");
+  if (!self && (adminRec || !require(`${__hooks}/lib/perms.js`).can(auth, "Officer"))) {
     e.record.hide("salary", "people_id", "address", "tel", "mobile", "perms", "branches", "barcode", "email");
   }
   e.next();
