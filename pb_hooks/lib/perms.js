@@ -421,9 +421,18 @@ function guardOfficer(e, isNew) {
   const P = module.exports;
   const isAdmin = auth.getString("role") === "admin";
   const self = !isNew && auth.id === e.record.id;
-  if (self || isAdmin) return;
+  if (isAdmin) return;
   const body = e.requestInfo().body || {};
   const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
+  // nobody but an admin changes their own level, rights, branches, status or pay, even with officer rights
+  if (self) {
+    const own = ["role", "perms", "branch", "branches", "active", "pending", "salary", "position"];
+    const old0 = e.record.original();
+    if (own.some((k) => has(k) && JSON.stringify(old0.get(k)) !== JSON.stringify(e.record.get(k)))) {
+      throw new ForbiddenError("แก้ระดับผู้ใช้ สิทธิ์ สาขา สถานะ หรือเงินเดือนของตัวเองไม่ได้ ให้ผู้ดูแลระบบแก้ให้");
+    }
+    return;
+  }
   const old = isNew ? null : e.record.original();
   if ((old && old.getString("role") === "admin") || e.record.getString("role") === "admin") throw new ForbiddenError("แก้ไขหรือตั้งผู้ดูแลระบบ (admin) ได้เฉพาะผู้ดูแลระบบ");
   const changed = (k) => has(k) && (!old || JSON.stringify(old.get(k)) !== JSON.stringify(e.record.get(k)));
