@@ -3,7 +3,7 @@
 // the tabs on the right: More Contact Name (both) and Shipping Address (customers).
 // Keys like SabuySoft: 1-3 (customers 1-4) work the buttons of the open tab when not typing in a field.
 import { api, auth, col, q } from "../api.js";
-import { pagerHtml, makePager } from "../paging.js";
+import { pagerHtml, makePager, sortableHeads } from "../paging.js";
 import { $, $$, esc, fm, thDate, dialog, toast, field, select, formData, confirmBox } from "../ui.js";
 
 const STATUS = [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]];
@@ -35,6 +35,8 @@ const SUPPLIER = {
     like("code", "#f_code");
     return parts;
   },
+  // the field behind each column, for sorting by a click on its head
+  sortFields: ["legacy_no", "code", "name", "tax_id", "tel", "mobile", "fax", "credit_days", "address", "rd_branch", "contact", "discount_pct", "advance_cn", "po_limit", "currency", null, "active", "created_by.name", "ctime", "updated_by.name", "utime"],
   heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "เลขผู้เสียภาษี", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "#เครดิต (วัน)", "ที่อยู่", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#ส่วนลด (%)", "#เงินที่ชำระล่วงหน้า", "#วงเงินสั่งซื้อ", "Currency (สกุลเงิน)", "ชื่อรูป", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
   row: (c) => `<td class="n">${c.legacy_no || ""}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td>
     <td class="n">${c.credit_days || 0}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td><td class="n">${fm(c.discount_pct)}</td><td class="n">${fm(c.advance_cn)}</td><td class="n">${fm(c.po_limit)}</td>
@@ -78,6 +80,7 @@ const CUSTOMER = {
     return parts;
   },
   // SabuySoft's screenshot shows the columns up to จำกัดวงเงิน; the rest follow the same order as Supplier
+  sortFields: ["legacy_no", "code", "barcode", "name", "address", "tax_id", "tel", "mobile", "fax", "rd_branch", "contact", "email", "credit_days", "discount_pct", "credit_limit", "price_level", "advance_cn", "comment", "active", "created_by.name", "ctime", "updated_by.name", "utime"],
   heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "Tel (เบอร์โทรศัพท์)", "Mobile (เบอร์มือถือ)", "FAX", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "EMail", "#Credit (วัน)", "#ส่วนลด (%)", "#จำกัดวงเงิน", "#ราคาขาย (ระดับ)", "#เงินที่ชำระล่วงหน้า", "Comment", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
   row: (c) => `<td class="n">${c.legacy_no || ""}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td class="addr">${esc(fullAddress(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td>
     <td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td><td>${esc(c.email)}</td><td class="n">${c.credit_days || 0}</td><td class="n">${fm(c.discount_pct)}</td><td class="n">${fm(c.credit_limit)}</td><td class="n">${c.price_level || 1}</td><td class="n">${fm(c.advance_cn)}</td>
@@ -145,7 +148,13 @@ async function contactWindow(app, d) {
       .map((c, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${c.active ? "" : "void"}">${d.row(c)}</tr>`)
       .join("")}</tbody></table>`;
     $("#cnt").textContent = count(total);
+    sorter.mark();
   };
+  const sorter = sortableHeads($("#grid"), () => d.sortFields, (sort) => {
+    if (!lastQuery) return;
+    lastQuery.sort = sort || "name";
+    loadPage(1).catch((e) => toast(e.message, "err"));
+  });
   // paging: the limit is the page size (default 100), so a long list never loads all at once
   let total = 0;
   let lastQuery = null;
@@ -170,7 +179,7 @@ async function contactWindow(app, d) {
   const search = async () => {
     const parts = d.filter();
     if ($("#f_status").value) parts.push(`active = ${$("#f_status").value === "1"}`);
-    lastQuery = { filter: parts.join(" && "), sort: "name", expand: "created_by,updated_by" };
+    lastQuery = { filter: parts.join(" && "), sort: sorter.sort() || "name", expand: "created_by,updated_by" };
     await loadPage(1);
   };
   const open = async (c) => {

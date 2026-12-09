@@ -5,7 +5,7 @@
 import { auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
 import { productDuplicateWindow } from "./product-dups.js";
-import { wheelPaging } from "../paging.js";
+import { wheelPaging, sortableHeads } from "../paging.js";
 import { imageUrl, uploadImage, removeImage, imageFrom, linkFrom, fileFromLink, pickFiles } from "../product-image.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
 
@@ -113,11 +113,18 @@ export async function render(app) {
         ${showCost() ? `<td class="n">${fm(p.last_buy_cost, 4)}</td>` : ""}</tr>`
       )
       .join("")}</tbody></table>`;
+    sorter.mark();
     $("#pcount").textContent = `${total.toLocaleString("th-TH")} รายการ`;
     $("#ppager").hidden = pages <= 1;
     $("#pg_no").value = page;
     $("#pg_total").textContent = pages.toLocaleString("th-TH");
   }
+  // click a column head to sort the whole result (Stock shows one branch, so it is not sortable on the server)
+  const sorter = sortableHeads($("#pgrid"), () => ["legacy_pn", "code", "barcode", "name", "unit", null, "price1", "price2", "price3", "group.name", "brand.name", "price4", "price5", "min_price", "std_cost", ...NUMS.map((n) => "num_price" + n), "location", ...(showCost() ? ["last_buy_cost"] : [])], (sort) => {
+    if (!lastQuery) return;
+    lastQuery.sort = sort || "name";
+    loadPage(1).catch((e) => toast(e.message, "err"));
+  });
   // paging: the limit is the page size, so only one page of products is loaded and drawn at a time
   let page = 1;
   let pages = 1;
@@ -159,7 +166,7 @@ export async function render(app) {
     if ($("#f_group").value) parts.push(`group = ${q($("#f_group").value)}`);
     if ($("#f_brand").value) parts.push(`brand = ${q($("#f_brand").value)}`);
     // group/brand names come from the lists already loaded (no expand: smaller, faster responses)
-    lastQuery = { filter: parts.join(" && "), sort: "name" };
+    lastQuery = { filter: parts.join(" && "), sort: sorter.sort() || "name" };
     pages = 1;
     await loadPage(1);
   }

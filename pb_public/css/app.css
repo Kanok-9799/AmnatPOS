@@ -416,3 +416,7 @@ td.sel { background: #eef5ff; }
 .prod .pic.busy { opacity: .5; }
 .prod .pic .picdel { position: absolute; top: 4px; right: 4px; background: #c62828; color: #fff; border: 0; border-radius: 3px; padding: 0 6px; cursor: pointer; }
 .wheelhint { position: fixed; transform: translateX(-50%); background: rgba(33,33,33,.85); color: #fff; padding: 4px 12px; border-radius: 12px; font-size: 13px; pointer-events: none; z-index: 50; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { background: #dde8f6; }
+th.asc::after { content: " ▲"; font-size: 10px; color: #c62828; }
+th.desc::after { content: " ▼"; font-size: 10px; color: #c62828; }

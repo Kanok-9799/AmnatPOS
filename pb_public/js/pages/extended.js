@@ -4,7 +4,7 @@ import { auth, col, q } from "../api.js";
 import { $, $$, esc, fm, fq, thDate, dialog, toast, field, select, confirmBox } from "../ui.js";
 import { branches, myBranch } from "../branch.js";
 import { pickProduct } from "../pick.js";
-import { pagerHtml, makePager } from "../paging.js";
+import { pagerHtml, makePager, sortableHeads } from "../paging.js";
 
 const STATUS = [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["", "ดูทั้งหมด"]];
 const when = (iso) => (iso ? thDate(iso) : "");
@@ -221,7 +221,13 @@ export async function renderReorder(app) {
       })
       .join("")}</tbody></table>`;
     $("#cnt").textContent = count(total);
+    sorter.mark();
   };
+  const sorter = sortableHeads($("#grid"), () => [null, "cancelled", "branch.name", "product.legacy_pn", "product.code", "product.barcode", "product.name", "alert_qty", "must_have_qty", "product.unit", "product.group.name", "product.brand.name", "product.main_supplier.name", "created_by.name", "ctime", "updated_by.name", "utime"], (sort) => {
+    if (!lastQuery) return;
+    lastQuery.sort = sort || "product.name";
+    loadPage(1).catch((e) => toast(e.message, "err"));
+  });
   // 100 alerts per page
   let total = 0;
   let lastQuery = null;
@@ -245,7 +251,7 @@ export async function renderReorder(app) {
     if ($("#f_status").value) parts.push(`cancelled = ${$("#f_status").value === "0"}`);
     if ($("#f_group").value) parts.push(`product.group = ${q($("#f_group").value)}`);
     if ($("#f_brand").value) parts.push(`product.brand = ${q($("#f_brand").value)}`);
-    lastQuery = { filter: parts.join(" && "), sort: "product.name", expand: "product,product.group,product.brand,product.main_supplier,branch,created_by,updated_by" };
+    lastQuery = { filter: parts.join(" && "), sort: sorter.sort() || "product.name", expand: "product,product.group,product.brand,product.main_supplier,branch,created_by,updated_by" };
     paintBranch();
     await loadPage(1);
   };

@@ -135,10 +135,46 @@ export function table(headers, rows, empty = "ยังไม่มีข้อ�
  */
 export function pagedTable(box, headers, rows, empty, before = "", perPage = 100) {
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  let page = 1;
+  let order = rows; // rows in the order shown; a click on a column head sorts all of them, not only this page
+  const sort = { i: -1, desc: false };
   const draw = (n) => {
-    const page = Math.max(1, Math.min(n, pages));
-    box.innerHTML = before + table(headers, rows.slice((page - 1) * perPage, page * perPage), empty);
+    page = Math.max(1, Math.min(n, pages));
+    box.innerHTML = before + table(headers, order.slice((page - 1) * perPage, page * perPage), empty);
+    box.querySelectorAll("thead th").forEach((th, i) => {
+      th.classList.add("sortable");
+      th.title = "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย";
+      th.classList.toggle("asc", i === sort.i && !sort.desc);
+      th.classList.toggle("desc", i === sort.i && sort.desc);
+      th.onclick = () => sortBy(i);
+    });
     if (pages > 1) box.appendChild(pager(page, pages, draw));
+  };
+  let cells = null; // each row's cell texts, read once on the first sort
+  const sortBy = (i) => {
+    if (!rows.length) return;
+    if (!cells) {
+      const t = document.createElement("tbody");
+      cells = new Map(rows.map((r) => {
+        t.innerHTML = r;
+        return [r, [...t.querySelectorAll("td")].map((td) => td.textContent.trim())];
+      }));
+    }
+    sort.desc = sort.i === i ? !sort.desc : false;
+    sort.i = i;
+    const num = headers[i]?.startsWith("#");
+    const key = (r) => {
+      const v = cells.get(r)?.[i] ?? "";
+      if (num) return Number(v.replace(/,/g, "")) || 0;
+      const d = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(.*)$/.exec(v); // a Thai date d/m/yy sorts by year, month, day
+      return d ? `${d[3].padStart(4, "0")}${d[2].padStart(2, "0")}${d[1].padStart(2, "0")}${d[4]}` : v;
+    };
+    order = [...rows].sort((a, b) => {
+      const x = key(a), y = key(b);
+      const c = num ? x - y : String(x).localeCompare(String(y), "th", { numeric: true });
+      return sort.desc ? -c : c;
+    });
+    draw(1);
   };
   draw(1);
 }

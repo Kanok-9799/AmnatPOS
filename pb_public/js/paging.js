@@ -114,3 +114,34 @@ export function wheelForPager(el, page, pages, go) {
     { passive: true }
   );
 }
+
+/**
+ * Click a column head to sort the whole list (on the server, not just the page on screen): first click A→Z / small→big,
+ * second click Z→A / big→small. fields() gives the PocketBase field for each column (null: not sortable).
+ * onSort(sort) reloads page 1 with the new sort string; call mark() after each repaint to show ▲ / ▼.
+ */
+export function sortableHeads(grid, fields, onSort) {
+  const st = { f: "", desc: false };
+  grid.addEventListener("click", (e) => {
+    const th = e.target.closest("thead th");
+    if (!th) return;
+    const f = fields()[[...th.parentElement.children].indexOf(th)];
+    if (!f) return;
+    st.desc = st.f === f ? !st.desc : false;
+    st.f = f;
+    onSort(api.sort());
+  });
+  const api = {
+    sort: () => (st.f ? `${st.desc ? "-" : ""}${st.f},id` : ""),
+    mark() {
+      const fs = fields();
+      grid.querySelectorAll("thead th").forEach((th, i) => {
+        th.classList.toggle("sortable", !!fs[i]);
+        th.classList.toggle("asc", !!fs[i] && fs[i] === st.f && !st.desc);
+        th.classList.toggle("desc", !!fs[i] && fs[i] === st.f && st.desc);
+        if (fs[i]) th.title = "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย";
+      });
+    },
+  };
+  return api;
+}
