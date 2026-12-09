@@ -410,7 +410,7 @@ async function renderLogin() {
   try {
     needSetup = (await api("/pos/setup")).needed;
   } catch {}
-  app.innerHTML = `<form class="card login" id="f"><img class="login-logo" src="/img/logo.png" alt="บริษัท อำนาจวัสดุก่อสร้าง จำกัด"><h2>เข้าสู่ระบบ AmnatPOS</h2>
+  app.innerHTML = `<form class="card login" id="f"><img class="login-logo" src="/img/app-logo.png?v=2" alt="AmnatPOS"><h2>เข้าสู่ระบบ AmnatPOS</h2>
     <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" autocomplete="username" required autofocus></label>
     <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
     <p><button class="p big" style="width:100%">เข้าสู่ระบบ</button></p>
