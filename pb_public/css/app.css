@@ -415,3 +415,4 @@ td.sel { background: #eef5ff; }
 .prod .pic.drop { outline: 3px dashed #1f6fd1; background: #e3f0ff; }
 .prod .pic.busy { opacity: .5; }
 .prod .pic .picdel { position: absolute; top: 4px; right: 4px; background: #c62828; color: #fff; border: 0; border-radius: 3px; padding: 0 6px; cursor: pointer; }
+.wheelhint { position: fixed; transform: translateX(-50%); background: rgba(33,33,33,.85); color: #fff; padding: 4px 12px; border-radius: 12px; font-size: 13px; pointer-events: none; z-index: 50; }

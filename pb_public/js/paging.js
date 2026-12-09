@@ -1,7 +1,7 @@
 // Page through long lists (100 per page) with |< < page n / N > >| placed in a list caption.
 // pagerHtml(id) goes in the caption; makePager(id, go, scrollEl) wires it; set(page, pages) repaints it.
-// With scrollEl (the list's scrolling box), the mouse wheel turns the page too: keep scrolling down at the end of
-// the list for the next page, up at the top for the page before.
+// With scrollEl (the list's scrolling box), the mouse wheel turns the page too: keep turning the wheel down at the
+// end of the list for the next page, up at the top for the page before.
 export const pagerHtml = (id) =>
   `<span class="pager-in" id="${id}" hidden><button type="button" data-go="first" title="หน้าแรก">|◀</button><button type="button" data-go="prev" title="หน้าก่อน">◀</button> หน้า <input class="n" data-go="no" value="1"> / <b data-go="total">1</b> <button type="button" data-go="next" title="หน้าถัดไป">▶</button><button type="button" data-go="last" title="หน้าสุดท้าย">▶|</button></span>`;
 
@@ -28,39 +28,57 @@ export function makePager(id, go, scrollEl) {
 }
 
 /**
- * Mouse wheel paging for a scrolling list box. Scrolling down into the end of the list does not turn the page: the
- * person stops, then turns the wheel again at the end (a pause of 0.3 s or more). So one long fast scroll never skips
- * pages. Going back lands at the end of the page before.
+ * Mouse wheel paging for a scrolling list box. At the end of the list, keep turning the wheel: after about three
+ * more notches the next page opens at its top (at the top, turning up opens the page before at its end). A short
+ * hint shows how it goes. After a page turn the wheel rests for 0.8 s, so one long fast scroll does not race through pages.
  */
 export function wheelPaging(box, { page, pages, go }) {
-  let last = 0; // time of the previous wheel event
-  let atEdge = false; // the previous wheel event was already at this end
+  const NEED = 300; // wheel distance past the end (about three notches of a mouse wheel)
+  let push = 0;
+  let restUntil = 0;
   let busy = false;
+  let hint = null;
+  let hintTimer = 0;
+  const showHint = (text) => {
+    if (!hint) {
+      hint = document.createElement("div");
+      hint.className = "wheelhint";
+      document.body.appendChild(hint);
+    }
+    const r = box.getBoundingClientRect();
+    hint.textContent = text;
+    hint.style.left = `${r.left + r.width / 2}px`;
+    hint.style.top = `${r.bottom - 34}px`;
+    hint.hidden = false;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => (hint.hidden = true), 900);
+  };
   box.addEventListener(
     "wheel",
     async (e) => {
-      const now = Date.now();
-      const gap = now - last;
-      last = now;
-      if (busy || !e.deltaY || pages() <= 1) return;
+      if (busy || !e.deltaY || pages() <= 1 || Date.now() < restUntil) return;
       const down = e.deltaY > 0;
       const edge = down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 2 && page() < pages() : box.scrollTop <= 0 && page() > 1;
-      if (!edge) {
-        atEdge = false;
+      if (!edge || (push && Math.sign(push) !== Math.sign(e.deltaY))) {
+        push = 0;
+        if (!edge) return;
+      }
+      // a mouse notch is about 100; a touchpad sends many small steps
+      push += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      const to = page() + (down ? 1 : -1);
+      if (Math.abs(push) < NEED) {
+        showHint(`${down ? "เลื่อนต่อ" : "เลื่อนขึ้นต่อ"} เพื่อไปหน้า ${to} ${"●".repeat(Math.min(3, Math.ceil((Math.abs(push) / NEED) * 3)))}${"○".repeat(3 - Math.min(3, Math.ceil((Math.abs(push) / NEED) * 3)))}`);
         return;
       }
-      if (!atEdge || gap < 300) {
-        atEdge = true; // reached the end: wait for the person to stop and turn the wheel again
-        return;
-      }
-      atEdge = false;
+      push = 0;
       busy = true;
+      showHint(`หน้า ${to}`);
       try {
-        await go(page() + (down ? 1 : -1));
+        await go(to);
         box.scrollTop = down ? 0 : box.scrollHeight;
       } finally {
         busy = false;
-        last = Date.now();
+        restUntil = Date.now() + 800;
       }
     },
     { passive: true }
