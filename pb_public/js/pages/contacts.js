@@ -105,7 +105,8 @@ export const renderSuppliers = (app) => contactWindow(app, SUPPLIER);
 
 async function contactWindow(app, d) {
   app.className = "full";
-  const mgr = auth.isManager;
+  const isCust = d.collection === "customers";
+  const mgr = isCust ? auth.can("AddCustomer") || auth.can("EditCustomer") : auth.can("AddSupplier") || auth.can("EditSupplier");
   app.innerHTML = `<div class="ssp contact ${d.bg}">
     <div class="sfilter">${d.filters}</div>
     <div class="cap"><span>${esc(d.caption)}</span>${pagerHtml("cpager")}<span id="cnt">${count(0)}</span></div>
@@ -119,7 +120,7 @@ async function contactWindow(app, d) {
       <button type="button" id="b_search" class="ic plain">🔍 Search (ค้นหา)</button>
     </div>
     <div class="btnrow"><button type="button" id="b_excel" class="ic greenbtn">${ADD} Add From Excel File (เพิ่มจากไฟล์ Excel)</button>${
-      d.collection === "customers" && mgr ? `<button type="button" id="b_dup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจข้อมูลซ้ำ / รวมลูกค้า</button>` : ""
+      isCust && auth.can("CancelCustomer") ? `<button type="button" id="b_dup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจข้อมูลซ้ำ / รวมลูกค้า</button>` : ""
     }</div>
     <div class="cbottom">
       <div class="leftcol"><div class="pic"></div><div class="closecell"><button type="button" id="b_close" class="cancelbtn">⏻ Close</button></div></div>
@@ -140,7 +141,7 @@ async function contactWindow(app, d) {
   let subs = [];
   let ssel = -1;
   const cur = () => items[sel] || null;
-  const guard = () => (mgr ? true : (toast("เฉพาะผู้จัดการ", "err"), false));
+  const guard = () => (mgr ? true : (toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"), false));
 
   // ---------- main grid ----------
   const paint = () => {

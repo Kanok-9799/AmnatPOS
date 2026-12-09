@@ -7,7 +7,7 @@ routerAdd(
   "/api/pos/image-proxy",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("เฉพาะผู้จัดการ");
+    pos.need(e.auth, "EditProduct");
     const url = String(e.request.url.query().get("url") || "").trim();
     const m = /^https?:\/\/([^/:?#]+)(:\d+)?([/?#].*)?$/i.exec(url);
     if (!m) throw new BadRequestError("ลิงก์รูปไม่ถูกต้อง");

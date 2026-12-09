@@ -7,7 +7,7 @@ routerAdd(
   "GET",
   "/api/pos/update",
   (e) => {
-    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("อัปเดตโปรแกรมได้เฉพาะผู้ดูแล");
+    require(`${__hooks}/lib/perms.js`).need(e.auth, "UpdateProgram", "ไม่มีสิทธิ์อัปเดตโปรแกรม");
     const script = `${__hooks}/../update.sh`;
     try {
       $os.stat(script);
@@ -26,7 +26,7 @@ routerAdd(
   "POST",
   "/api/pos/update",
   (e) => {
-    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("อัปเดตโปรแกรมได้เฉพาะผู้ดูแล");
+    require(`${__hooks}/lib/perms.js`).need(e.auth, "UpdateProgram", "ไม่มีสิทธิ์อัปเดตโปรแกรม");
     if ($os.getenv("AMNATPOS_ARCHIVE")) throw new BadRequestError("โหมดดูย้อนหลังอัปเดตไม่ได้");
     const script = `${__hooks}/../update.sh`;
     let backup = "";
@@ -53,7 +53,7 @@ routerAdd(
   "POST",
   "/api/pos/update/auto",
   (e) => {
-    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("เฉพาะผู้ดูแล");
+    require(`${__hooks}/lib/perms.js`).need(e.auth, "UpdateProgram", "ไม่มีสิทธิ์อัปเดตโปรแกรม");
     const on = !!(e.requestInfo().body || {}).on;
     return e.json(200, { autoUntil: require(`${__hooks}/lib/autoupdate.js`).set(on) });
   },
@@ -65,7 +65,7 @@ routerAdd(
   "POST",
   "/api/pos/restart",
   (e) => {
-    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("เฉพาะผู้ดูแล");
+    require(`${__hooks}/lib/perms.js`).need(e.auth, "UpdateProgram", "ไม่มีสิทธิ์อัปเดตโปรแกรม");
     e.json(200, { ok: true });
     $app.restart();
   },

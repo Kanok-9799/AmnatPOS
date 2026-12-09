@@ -14,16 +14,27 @@ export async function homeBranch() {
   return list.find((b) => b.id === auth.user?.branch) || list[0] || null;
 }
 
+// Branches this person may log in to and work in (Data > Officer > สาขาที่ login ได้). Admins: all.
+export async function allowedBranches() {
+  const list = await branches();
+  if (auth.isAdmin) return list;
+  const ids = new Set([auth.user?.branch, ...(auth.user?.branches || [])].filter(Boolean));
+  // a session from before Access Level: managers kept every branch
+  if (!auth.user?.perms && auth.isManager) return list;
+  const mine = list.filter((b) => ids.has(b.id));
+  return mine.length ? mine : list.slice(0, 1);
+}
+
 // File > เปลี่ยนสาขา: the branch this person is working in now, kept per user on this computer.
-// Managers/admins may pick any branch; staff with can_cross_shop may pick their own or a VAT-registered shop
+// Anyone may pick a branch they may log in to; with the CrossShopSell right also a VAT-registered shop
 // (to sell in its name). Everything else falls back to the user's own branch.
 const workKey = () => "amnatpos.workBranch." + (auth.user?.id || "");
 export async function switchableBranches() {
   const list = await branches();
-  const home = await homeBranch();
-  if (auth.isManager) return list;
-  if (auth.user?.can_cross_shop) return list.filter((b) => b.id === home?.id || b.vat_registered);
-  return home ? [home] : [];
+  const allowed = await allowedBranches();
+  if (!auth.can("CrossShopSell")) return allowed;
+  const ids = new Set(allowed.map((b) => b.id));
+  return list.filter((b) => ids.has(b.id) || b.vat_registered);
 }
 export async function workBranch() {
   const id = localStorage.getItem(workKey());
@@ -38,22 +49,25 @@ export function setWorkBranch(id) {
   else localStorage.removeItem(workKey());
 }
 
-// The branch pages start on: the switched branch for managers, the own branch for staff
-// (staff may only sell in another shop's name; stock and the rest stay their own).
+// The branch pages start on: the switched branch when it is one the person may work in; otherwise
+// their own (a shop picked only to sell in its name keeps stock and the rest on the own branch).
 export async function myBranch() {
-  return auth.isManager ? workBranch() : homeBranch();
+  const w = await workBranch();
+  return (await allowedBranches()).some((b) => b.id === w?.id) ? w : homeBranch();
 }
 
 export const branchName = (list, id) => list.find((b) => b.id === id)?.name || "";
 
 // <select> of branches. It always starts on the branch the person works in (their own, or the one picked in
-// File > เปลี่ยนสาขา); never on "every branch". withAll adds "ทุกสาขา" (value "") at the end of the list,
-// only for managers/admins, who must pick it on purpose. Staff only get their own branch unless any=true.
+// File > เปลี่ยนสาขา); never on "every branch". The list has the branches the person may work in; any=true
+// lists every branch, or any="<right>" (e.g. "ViewOtherBranchStock") does so for people with that right.
+// withAll="<right>" adds "ทุกสาขา" (value "") at the end, only for people with that right, who must pick it on purpose.
 export async function branchSelect(label, name, value, { withAll = false, any = false, attrs = "" } = {}) {
   const list = await branches();
   const mine = await myBranch();
-  const opts = auth.isManager || any ? list : list.filter((b) => b.id === mine?.id);
-  const all = withAll && auth.isManager;
+  const wide = any === true || (typeof any === "string" && auth.can(any));
+  const opts = wide ? list : await allowedBranches();
+  const all = withAll === true ? auth.isManager : !!withAll && auth.can(withAll);
   const v = value === undefined || (value === "" && !all) ? mine?.id || "" : value;
   return `<label>${esc(label)}<select name="${name}" ${attrs}>${opts
     .map((b) => `<option value="${b.id}" ${b.id === v ? "selected" : ""}>${esc(b.name)}</option>`)

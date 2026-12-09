@@ -74,7 +74,7 @@ export async function render(app) {
   let s = blank();
   let editing = null;
   let fromQuote = null; // quotation being turned into a bill
-  const canEditBills = auth.isManager || !!auth.user?.can_edit_bills;
+  const canEditBills = auth.can("EditSell"); // and the bill date: ChangeSellDate
   if (editId) {
     const rec = await col("sales").get(editId, { expand: "customer" });
     if (rec.status !== "quote" && !canEditBills) {
@@ -112,7 +112,7 @@ export async function render(app) {
   };
 
   // SabuySoft layout: tabs Detail 1/2/3, pink header, yellow Auto Input, colored grid, buttons, black total + summary panel
-  const showCost = auth.isManager; // ราคาซื้อล่าสุด column: managers only
+  const showCost = auth.can("CanViewCost"); // ราคาซื้อล่าสุด column: Access Level Can View Cost
   app.innerHTML = `<div class="sell ss">
     <div class="tabsbar">
       <div class="tabs" role="tablist">
@@ -129,7 +129,7 @@ export async function render(app) {
         <div class="c-name"><div class="lbrow"><label>ลูกค้า</label><input id="point" value="0.00 Point" disabled></div><input id="cust" class="blue"></div>
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
           <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
-        <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${canEditBills ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
+        <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${auth.can("ChangeSellDate") ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
         <div class="c-shop"><label>Company (บริษัท)</label><select id="shop" title="เปลี่ยนสาขาได้ที่เมนู File > เปลี่ยนสาขา"><option>${esc(companyOf(sellBranch))}</option></select></div>
         <div class="c-tax"><label>Tax (ภาษี)</label><select id="hasvat"><option value="yes">คิดภาษี</option><option value="no">ไม่คิดภาษี</option></select></div>
         <div class="c-vt"><label>VAT Type</label><select id="vatkind"><option value="include">รวมใน</option><option value="exclude">แยกนอก</option></select></div>
@@ -520,7 +520,7 @@ export async function render(app) {
       ship_date: s.ship_date ? new Date(s.ship_date + "T00:00:00").toISOString() : "",
       replaces: editing?.id,
       doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
-      date: canEditBills && dateTouched && $("#billdate").value ? new Date($("#billdate").value).toISOString() : undefined,
+      date: auth.can("ChangeSellDate") && dateTouched && $("#billdate").value ? new Date($("#billdate").value).toISOString() : undefined,
       lines: s.lines.map((l) =>
         l.kind === "text"
           ? { kind: "text", name: l.name, unit: l.unit, qty: Number(l.qty), price: Number(l.price), vat: l.vat !== false, note: l.note }

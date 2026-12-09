@@ -5,7 +5,7 @@ import { $, esc, fm, thDate, table, dialog, toast, label } from "../ui.js";
 export async function render(app) {
   const load = async () => {
     const open = await col("shifts").first(`user = ${q(auth.user.id)} && status = "open"`);
-    const history = await col("shifts").list({ filter: auth.isManager ? "" : `user = ${q(auth.user.id)}`, sort: "-opened_at", perPage: 30, expand: "user" });
+    const history = await col("shifts").list({ filter: auth.can("WorkingTimeDetail") ? "" : `user = ${q(auth.user.id)}`, sort: "-opened_at", perPage: 30, expand: "user" });
     let current = "";
     if (open) {
       const [sales, moves] = await Promise.all([

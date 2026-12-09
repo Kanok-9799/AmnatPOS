@@ -21,6 +21,19 @@ function isManager(auth) {
   const r = role(auth);
   return r === "admin" || r === "manager";
 }
+// Is this date (stored UTC) today in Thailand?
+function isTodayTH(iso) {
+  const d = (t) => new Date(t + TH_OFFSET_MS).toISOString().slice(0, 10);
+  const t = new Date(String(iso || "").replace(" ", "T")).getTime();
+  return isFinite(t) && d(t) === d(Date.now());
+}
+// Access Level rights (Data > Officer > Access Level), see lib/perms.js
+function can(auth, key) {
+  return require(`${__hooks}/lib/perms.js`).can(auth, key);
+}
+function need(auth, key, msg) {
+  return require(`${__hooks}/lib/perms.js`).need(auth, key, msg);
+}
 
 function getSettings(app) {
   const list = app.findRecordsByFilter("settings", "id != ''", "created", 1, 0);
@@ -106,12 +119,13 @@ function nextDocNo(app, docType, branchId, when) {
 const DOC_TABLE = { sale_abb: "sales", sale_iv: "sales", sale_cash: "sales", sale_do: "sales", quote: "sales", purchase: "purchases", adjust: "stock_moves", transfer: "stock_moves", loan: "loans" };
 
 // ---------- branches ----------
-// Which branch a request works in. Managers may pick any active branch,
-// staff always work in their own. Users without a branch fall back to the first one.
+// Which branch a request works in: the user's own branch, or another one they may log in to
+// (Data > Officer > สาขาที่ login ได้). Admins may pick any active branch. Users without a branch fall back to the first one.
 function resolveBranch(app, auth, requested) {
   let id = auth ? auth.getString("branch") : "";
   if (requested && requested !== id) {
-    if (!isManager(auth)) throw new ForbiddenError("ทำรายการได้เฉพาะสาขาของตัวเอง");
+    const allowed = require(`${__hooks}/lib/perms.js`).allowedBranches(auth);
+    if (role(auth) !== "admin" && allowed.indexOf(requested) < 0) throw new ForbiddenError("ทำรายการได้เฉพาะสาขาที่มีสิทธิ์ (ตั้งที่ Data > Officer สาขาที่ login ได้)");
     id = requested;
   }
   if (!id) {
@@ -125,11 +139,12 @@ function resolveBranch(app, auth, requested) {
 }
 
 // Branch a sale is made in. Besides resolveBranch's rules, any user may sell in the name of a
-// VAT-registered shop (its customer wants a tax invoice), when given the right (can_cross_shop): the sale, stock and totals belong to that shop.
+// VAT-registered shop (its customer wants a tax invoice), when given the right (CrossShopSell): the sale, stock and totals belong to that shop.
 function resolveSaleBranch(app, auth, requested) {
   const own = resolveBranch(app, auth, "");
-  if (!requested || requested === own || isManager(auth)) return resolveBranch(app, auth, requested);
-  if (!auth.getBool("can_cross_shop")) throw new ForbiddenError("ไม่มีสิทธิ์ส่งออเดอร์ข้ามร้าน (ให้ผู้ดูแลระบบเปิดสิทธิ์ที่หน้าพนักงาน)");
+  const allowed = require(`${__hooks}/lib/perms.js`).allowedBranches(auth);
+  if (!requested || requested === own || role(auth) === "admin" || allowed.indexOf(requested) >= 0) return resolveBranch(app, auth, requested);
+  if (!can(auth, "CrossShopSell")) throw new ForbiddenError("ไม่มีสิทธิ์ส่งออเดอร์ข้ามร้าน (ให้ผู้ดูแลระบบเปิดสิทธิ์ที่หน้าพนักงาน)");
   const b = app.findRecordById("branches", requested);
   if (!b.getBool("vat_registered")) throw new ForbiddenError("ขายในนามร้านอื่นได้เฉพาะร้านที่จด VAT");
   if (b.getBool("active") === false) throw new BadRequestError("สาขา " + b.getString("name") + " ปิดใช้งานอยู่");
@@ -327,4 +342,4 @@ function billTotals(lines, opt) {
   return { subtotal, discount_amt: discount, charge_amt: charge, before_vat: beforeVat, vat_amt: vat, total };
 }
 
-module.exports = { r2, r4, num, role, isManager, getSettings, nextDocNo, resolveBranch, resolveSaleBranch, branchQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };
+module.exports = { r2, r4, num, role, isManager, can, need, isTodayTH, getSettings, nextDocNo, resolveBranch, resolveSaleBranch, branchQty, consume, addLot, addMove, transfer, reverseMoves, billTotals, TH_OFFSET_MS };

@@ -18,7 +18,7 @@ routerAdd(
   "POST",
   "/api/pos/backup",
   (e) => {
-    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("สำรองข้อมูลได้เฉพาะผู้ดูแล");
+    require(`${__hooks}/lib/perms.js`).need(e.auth, "BackupDatabase", "ไม่มีสิทธิ์สำรองฐานข้อมูล");
     return e.json(200, { file: require(`${__hooks}/lib/backup.js`).backupNow(true) });
   },
   $apis.requireAuth("users")

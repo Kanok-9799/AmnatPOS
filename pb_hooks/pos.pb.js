@@ -95,16 +95,16 @@ routerAdd(
     const body = e.requestInfo().body || {};
     const auth = e.auth;
     if (!auth.getBool("active")) throw new ForbiddenError("ผู้ใช้นี้ถูกปิดการใช้งาน");
-    const manager = pos.isManager(auth);
+    pos.need(auth, body.mode === "quote" ? "Quotation" : "Sell");
     const lines = Array.isArray(body.lines) ? body.lines : [];
     if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
     // what the sell screen makes: a sale bill, a delivery note (both cut stock) or a quotation (no stock)
     const mode = ["sale", "delivery", "quote"].includes(body.mode) ? body.mode : "sale";
     const isQuote = mode === "quote";
-    // managers, and staff given the right, may edit bills and set the bill's date/time
-    const canEditBills = manager || auth.getBool("can_edit_bills");
-    if (body.replaces && !canEditBills && !isQuote) throw new ForbiddenError("ไม่มีสิทธิ์แก้ไขบิล");
-    if (body.date && !canEditBills && !isQuote) throw new ForbiddenError("ไม่มีสิทธิ์ลงวันที่บิล");
+    // Access Level: edit a bill (EditSell / EditQuotation), set the bill's date/time (ChangeSellDate / ChangeQuotationDate)
+    if (body.replaces) pos.need(auth, isQuote ? "EditQuotation" : "EditSell", isQuote ? "ไม่มีสิทธิ์แก้ไขใบเสนอราคา" : "ไม่มีสิทธิ์แก้ไขบิล");
+    if (body.date) pos.need(auth, isQuote ? "ChangeQuotationDate" : "ChangeSellDate", "ไม่มีสิทธิ์ลงวันที่บิล");
+    if (mode === "delivery") pos.need(auth, "DeliveryNote");
 
     let result = null;
     $app.runInTransaction((tx) => {
@@ -122,6 +122,7 @@ routerAdd(
       if (body.replaces) {
         old = tx.findRecordById("sales", body.replaces);
         if (old.getString("status") !== (isQuote ? "quote" : "active")) throw new BadRequestError("เอกสารนี้ถูกยกเลิก แก้ไข หรือใช้ไปแล้ว");
+        if (!isQuote && !pos.isTodayTH(old.getString("date"))) pos.need(auth, "EditCancelSellWhenNotCurrentDay", "ไม่มีสิทธิ์แก้ไขบิลขายย้อนหลัง (ไม่ใช่บิลของวันนี้)");
         pos.reverseMoves(tx, "sales", old.id, "sale_void", auth.id);
         old.set("status", "replaced");
         tx.save(old);
@@ -162,7 +163,7 @@ routerAdd(
         const discPct = Math.min(100, Math.max(0, pos.num(l.disc_pct)));
         const price = pos.r4(pbd * (1 - discPct / 100));
         const minPrice = priceSrc.getFloat("min_price");
-        if (!manager && minPrice > 0 && price < minPrice) {
+        if (minPrice > 0 && price < minPrice && !pos.can(auth, "SellLowerThanMinPrice")) {
           throw new BadRequestError(p.getString("name") + " ราคาต่ำกว่าราคาขั้นต่ำ " + minPrice);
         }
         built.push({ kind: "product", product: p, name: p.getString("name"), unit: unitName, factor, qty, base_qty: pos.r4(qty * factor), price_before_disc: pbd, disc_pct: discPct, price, amount: pos.r2(qty * price), vat: p.getBool("vat"), note: l.note || "" });
@@ -283,12 +284,16 @@ routerAdd(
   "/api/pos/sales/{id}/void",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("ยกเลิกบิลได้เฉพาะผู้จัดการ");
     const id = e.request.pathValue("id");
     const body = e.requestInfo().body || {};
     $app.runInTransaction((tx) => {
       const sale = tx.findRecordById("sales", id);
       if (!["active", "quote"].includes(sale.getString("status"))) throw new BadRequestError("บิลนี้ถูกยกเลิกไปแล้ว");
+      if (sale.getString("status") === "quote") pos.need(e.auth, "CancelQuotation", "ไม่มีสิทธิ์ยกเลิกใบเสนอราคา");
+      else {
+        pos.need(e.auth, "CancelSell", "ไม่มีสิทธิ์ยกเลิกบิลขาย");
+        if (!pos.isTodayTH(sale.getString("date"))) pos.need(e.auth, "EditCancelSellWhenNotCurrentDay", "ไม่มีสิทธิ์ยกเลิกบิลขายย้อนหลัง (ไม่ใช่บิลของวันนี้)");
+      }
       pos.reverseMoves(tx, "sales", sale.id, "sale_void", e.auth.id);
       sale.set("status", "void");
       sale.set("void_reason", String(body.reason || ""));
@@ -305,7 +310,7 @@ routerAdd(
   "/api/pos/purchases",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("บันทึกซื้อได้เฉพาะผู้จัดการ");
+    pos.need(e.auth, "Buy", "ไม่มีสิทธิ์บันทึกซื้อ");
     const body = e.requestInfo().body || {};
     const lines = Array.isArray(body.lines) ? body.lines : [];
     if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
@@ -381,7 +386,7 @@ routerAdd(
   "/api/pos/purchases/{id}/void",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("ยกเลิกบิลซื้อได้เฉพาะผู้จัดการ");
+    pos.need(e.auth, "CancelBuy", "ไม่มีสิทธิ์ยกเลิกบิลซื้อ");
     const id = e.request.pathValue("id");
     $app.runInTransaction((tx) => {
       const pu = tx.findRecordById("purchases", id);
@@ -402,7 +407,7 @@ routerAdd(
   "/api/pos/stock/adjust",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("ปรับสต็อกได้เฉพาะผู้จัดการ");
+    pos.need(e.auth, "StockAdjustment", "ไม่มีสิทธิ์ปรับปรุงสต็อก");
     const body = e.requestInfo().body || {};
     let result = null;
     $app.runInTransaction((tx) => {
@@ -438,6 +443,7 @@ routerAdd(
     const lines = Array.isArray(body.lines) ? body.lines : [];
     if (!lines.length) throw new BadRequestError("ยังไม่มีรายการสินค้า");
     if (!body.to_branch) throw new BadRequestError("เลือกสาขาปลายทาง");
+    pos.need(e.auth, "StockTransfer", "ไม่มีสิทธิ์โอนสินค้าระหว่างสาขา");
     let result = null;
     $app.runInTransaction((tx) => {
       const cfg = pos.getSettings(tx);
@@ -541,11 +547,12 @@ routerAdd(
   "/api/pos/reports/sales",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    if (!pos.isManager(e.auth)) throw new ForbiddenError("ดูรายงานได้เฉพาะผู้จัดการ");
+    pos.need(e.auth, "ReportProfitDayMonthYear", "ไม่มีสิทธิ์ดูรายงานยอดขายและกำไร");
     const q = e.requestInfo().query || {};
     const from = new Date(new Date((q.from || "2000-01-01") + "T00:00:00Z").getTime() - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
     const to = new Date(new Date((q.to || "2999-12-31") + "T00:00:00Z").getTime() + 86400000 - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
     const b = String(q.branch || "");
+    if (b !== e.auth.getString("branch") && !pos.can(e.auth, "ViewOtherBranchReport")) throw new ForbiddenError("ไม่มีสิทธิ์ดูรายงานของสาขาอื่น / ทุกสาขา");
     const byDay = arrayOf(new DynamicModel({ day: "", bills: 0, total: -0, before_vat: -0, vat: -0, cost: -0, profit: -0 }));
     $app
       .db()

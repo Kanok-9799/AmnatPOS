@@ -18,7 +18,7 @@ const soon = (name) => toast(`${name}: ยังไม่ได้ทำ (เฟ
 
 export async function render(app) {
   app.className = "full";
-  const mgr = auth.isManager;
+  const mgr = auth.can("AddProduct") || auth.can("EditProduct");
   const [groups, brands, units, suppliers] = await Promise.all([
     col("product_groups").all({ sort: "name" }),
     col("brands").all({ sort: "name" }),
@@ -44,7 +44,7 @@ export async function render(app) {
       ${select("Product Group (กลุ่มสินค้า)", "f_group", opt(groups, "- ไม่ระบุกลุ่มสินค้า -"), "", 'id="f_group"').replace("<label>", '<label class="w2">')}
       ${select("Brand (ยี่ห้อสินค้า)", "f_brand", opt(brands, "- ไม่ระบุยี่ห้อสินค้า -"), "", 'id="f_brand"').replace("<label>", '<label class="w2">')}
       ${select("Limit Search (จำกัดการค้นหา)", "f_limit", [["", "- ไม่จำกัดการค้นหา -"], ["100", "หน้าละ 100 รายการ"], ["500", "หน้าละ 500 รายการ"], ["1000", "หน้าละ 1,000 รายการ"]], "100", 'id="f_limit"').replace("<label>", '<label class="w2">')}
-      ${mgr ? `<label class="chk lastbuy"><input type="checkbox" id="f_lastbuy"> แสดงราคาซื้อล่าสุด</label>` : ""}
+      ${auth.can("CanViewCost") ? `<label class="chk lastbuy"><input type="checkbox" id="f_lastbuy"> แสดงราคาซื้อล่าสุด</label>` : ""}
     </div>
     <div class="pmid">
       <div class="cap"><span>Product Detail (รายการสินค้า)</span><span class="pager-in" id="ppager" hidden><button type="button" id="pg_first" title="หน้าแรก">|◀</button><button type="button" id="pg_prev" title="หน้าก่อน">◀</button> หน้า <input id="pg_no" class="n" value="1"> / <b id="pg_total">1</b> <button type="button" id="pg_next" title="หน้าถัดไป">▶</button><button type="button" id="pg_last" title="หน้าสุดท้าย">▶|</button></span><span id="pcount">0 รายการ</span></div>
@@ -71,7 +71,7 @@ export async function render(app) {
         <button type="button" id="b_vol" class="violet">Extra Volume</button>
         ${mgr ? `<button type="button" id="b_pics" class="xbtn" title="AmnatPOS: ตั้งชื่อไฟล์รูปเป็นรหัสสินค้าหรือบาร์โค้ด">ใส่รูปหลายไฟล์</button>` : ""}
         ${auth.isAdmin ? `<button type="button" id="b_purge" class="xbtn" title="AmnatPOS: ลบสินค้าที่ยกเลิกแล้วและไม่มีประวัติ ออกถาวร">ลบสินค้าขยะถาวร</button>` : ""}
-        ${mgr ? `<button type="button" id="b_pdup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจสินค้าซ้ำ / รวมสินค้า</button>` : ""}
+        ${auth.can("CancelProduct") ? `<button type="button" id="b_pdup" class="xbtn" title="AmnatPOS (ไม่มีใน SabuySoft)">ตรวจสินค้าซ้ำ / รวมสินค้า</button>` : ""}
         <span class="gap"></span>
         <button type="button" id="b_raw" class="lime">Raw Material (กำหนดวัตถุดิบที่ใช้ผลิต)</button>
       </div>
@@ -102,7 +102,7 @@ export async function render(app) {
   const cur = () => items[sel] || null;
 
   // ---------- Product Detail ----------
-  const showCost = () => mgr && $("#f_lastbuy")?.checked;
+  const showCost = () => auth.can("CanViewCost") && $("#f_lastbuy")?.checked;
   function paintGrid() {
     const heads = ["ID", "รหัสสินค้า", "Barcode หลัก", "ชื่อสินค้า", "หน่วยเล็กที่สุด", "#Stock", "#ราคาขาย 1", "#ราคาขาย 2", "#ราคาขาย 3", "กลุ่มสินค้า", "Brand (ยี่ห้อสินค้า)", "#ราคาขาย 4", "#ราคาขาย 5", "#ราคาขายต่ำสุด", "#ต้นทุนมาตรฐาน", ...NUMS.map((n) => `#จำนวนที่ได้ราคาช่อง ${n}`), "Location (ที่เก็บ)", ...(showCost() ? ["#ราคาซื้อล่าสุด ก่อน Vat"] : [])];
     $("#pgrid").innerHTML = `<table><thead><tr>${heads.map((h) => (h[0] === "#" ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`)).join("")}</tr></thead><tbody>${items
@@ -203,7 +203,7 @@ export async function render(app) {
   async function setPic(file, link = "") {
     const p = cur();
     if (!p || (!file && !link)) return;
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!mgr) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     try {
       $("#pic").classList.add("busy");
       const r = await uploadImage(p.id, file || (await fileFromLink(link)));
@@ -323,7 +323,7 @@ export async function render(app) {
   async function editUnit(u) {
     const p = cur();
     if (!p) return toast("เลือกสินค้าก่อน", "err");
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!auth.can("ManageProductUnit")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     const isNew = !u;
     u = u || { factor: 1 };
     const num = (label, name, v) => field(label, name, v ?? 0, 'type="number" step="any" min="0"');
@@ -349,7 +349,7 @@ export async function render(app) {
   async function delUnit() {
     const u = unitsOf[usel];
     if (!u) return toast("เลือกหน่วยที่จะลบก่อน", "err");
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!auth.can("ManageProductUnit")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     if (!(await confirmBox(`ลบหน่วย ${u.name} ของ ${cur().name}?`, "ลบ"))) return;
     await col("product_units").remove(u.id);
     await loadDetail();
@@ -358,7 +358,7 @@ export async function render(app) {
   async function toggleDefault() {
     const u = unitsOf[usel];
     if (!u) return toast("เลือกหน่วยก่อน", "err");
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!auth.can("ManageProductUnit")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     const on = !u.use_default;
     for (const x of unitsOf) if (x.use_default && x.id !== u.id && on) await col("product_units").update(x.id, { use_default: false });
     await col("product_units").update(u.id, { use_default: on });
@@ -385,7 +385,7 @@ export async function render(app) {
   $("#b_del").addEventListener("click", async () => {
     const p = need();
     if (!p) return;
-    if (!mgr) return toast("เฉพาะผู้จัดการ", "err");
+    if (!auth.can("CancelProduct")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
     if (!p.active) return toast("สินค้านี้ยกเลิกไปแล้ว");
     if (!(await confirmBox(`ยกเลิกสินค้า ${p.name}? (ไม่ลบประวัติ ขายไม่ได้อีก เปิดใช้คืนได้ที่ Edit)`, "ยกเลิกสินค้า"))) return;
     await col("products").update(p.id, { active: false });
@@ -400,8 +400,8 @@ export async function render(app) {
       toast(err.message, "err");
     }
   });
-  $("#b_jadd").addEventListener("click", () => (mgr ? addJoin() : toast("เฉพาะผู้จัดการ", "err")));
-  $("#b_jdel").addEventListener("click", () => (mgr ? delJoin() : toast("เฉพาะผู้จัดการ", "err")));
+  $("#b_jadd").addEventListener("click", () => (mgr ? addJoin() : toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err")));
+  $("#b_jdel").addEventListener("click", () => (mgr ? delJoin() : toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err")));
   $("#b_uadd").addEventListener("click", () => editUnit(null));
   $("#b_uedit").addEventListener("click", () => (unitsOf[usel] ? editUnit(unitsOf[usel]) : toast("เลือกหน่วยก่อน", "err")));
   $("#b_udel").addEventListener("click", delUnit);
@@ -466,8 +466,8 @@ export async function render(app) {
 
 // the product's own fields (its extra units are edited in Unit Detail)
 async function editProduct(p, { groups, brands, suppliers, clone }) {
-  const mgr = auth.isManager;
   const isNew = !p || clone;
+  const mgr = auth.can(isNew ? "AddProduct" : "EditProduct");
   p = p || { active: true, vat: true, allow_decimal: false, unit: "ชิ้น" };
   const num = (label, name) => field(label, name, p[name] || 0, 'type="number" step="any" min="0"');
   return dialog({
