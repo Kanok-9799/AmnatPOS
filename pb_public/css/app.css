@@ -420,3 +420,8 @@ th.sortable { cursor: pointer; user-select: none; }
 th.sortable:hover { background: #dde8f6; }
 th.asc::after { content: " ▲"; font-size: 10px; color: #c62828; }
 th.desc::after { content: " ▼"; font-size: 10px; color: #c62828; }
+#busy { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #fff8e1; color: #333; border: 1px solid #f0b400; border-radius: 16px; padding: 4px 14px 4px 10px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.2); display: flex; align-items: center; gap: 8px; pointer-events: none; }
+#busy[hidden] { display: none; }
+#busy .spin { width: 14px; height: 14px; border: 2px solid #f0b400; border-top-color: transparent; border-radius: 50%; animation: busyspin .8s linear infinite; }
+@keyframes busyspin { to { transform: rotate(360deg); } }
+html.busy, html.busy * { cursor: progress !important; }

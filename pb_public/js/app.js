@@ -1,3 +1,4 @@
+import "./busy.js"; // the "กำลังประมวลผล" sign for anything slower than 1 second
 import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finishGoogleLogin } from "./api.js";
 import { $, $$, esc, toast, dialog } from "./ui.js";
 import { branches, homeBranch, workBranch, setWorkBranch, switchableBranches } from "./branch.js";
