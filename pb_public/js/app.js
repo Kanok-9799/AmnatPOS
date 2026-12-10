@@ -440,8 +440,9 @@ async function renderLogin() {
     needSetup = (await api("/pos/setup")).needed;
   } catch {}
   app.innerHTML = `<form class="card login" id="f"><img class="login-logo" src="/img/app-logo.png?v=2" alt="AmnatPOS"><h2>เข้าสู่ระบบ AmnatPOS</h2>
-    <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" autocomplete="username" required autofocus></label>
-    <label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>
+    <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" required autofocus></label>
+    <label>รหัสผ่าน<input name="password" type="password" required></label>
+    <label class="chk remember"><input type="checkbox" id="remember"> จำข้อมูลเข้าใช้บนเครื่องนี้ (เครื่องประจำตัว)</label>
     <p><button class="p big" style="width:100%">เข้าสู่ระบบ</button></p>
     <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div>
     <div class="login-more">
@@ -457,6 +458,40 @@ async function renderLogin() {
       <li>จะได้ไอคอน AmnatPOS ที่มีโลโก้บริษัทบนเดสก์ท็อป กดเปิดแล้วเต็มจอทันที</li>
     </ol></details></form>`;
   paintInstall();
+  // "remember me": ticked = the browser fills and keeps the log in on this machine (staff mostly have their own
+  // machine), and the user name is kept; unticked = empty fields and the browser is told not to fill them.
+  // The app itself never stores a password.
+  const REM = "amnatpos.remember";
+  const idEl = $("[name=identity]");
+  const pwEl = $("[name=password]");
+  const rem = $("#remember");
+  const setMode = (on) => {
+    idEl.autocomplete = on ? "username" : "off";
+    pwEl.autocomplete = on ? "current-password" : "new-password";
+    if (!on) {
+      // Chrome fills saved logins a moment after the page opens: keep the fields read-only until clicked, then clear
+      for (const el of [idEl, pwEl]) { el.readOnly = true; el.value = ""; }
+      const clear = () => { if (!rem.checked && !typed) { idEl.value = ""; pwEl.value = ""; } };
+      setTimeout(clear, 300); setTimeout(clear, 1000);
+    } else {
+      idEl.readOnly = pwEl.readOnly = false;
+      if (!idEl.value) idEl.value = localStorage.getItem(REM + ".user") || "";
+    }
+  };
+  let typed = false;
+  for (const el of [idEl, pwEl]) {
+    el.addEventListener("focus", () => { el.readOnly = false; });
+    el.addEventListener("pointerdown", () => { el.readOnly = false; });
+    el.addEventListener("input", () => { typed = true; });
+  }
+  rem.checked = localStorage.getItem(REM) === "1";
+  setMode(rem.checked);
+  rem.addEventListener("change", () => {
+    localStorage.setItem(REM, rem.checked ? "1" : "0");
+    if (!rem.checked) localStorage.removeItem(REM + ".user");
+    setMode(rem.checked);
+    idEl.focus();
+  });
   $("#installBtn").addEventListener("click", async () => {
     if (!installEvt) return;
     const ev = installEvt;
@@ -475,6 +510,7 @@ async function renderLogin() {
     const fd = Object.fromEntries(new FormData(e.target));
     try {
       await login(fd.identity, fd.password);
+      if ($("#remember").checked) localStorage.setItem("amnatpos.remember.user", fd.identity);
       if (location.hash === "#/login" || !location.hash) location.hash = "#/sell";
       start();
     } catch (err) {
@@ -523,7 +559,7 @@ async function renderLogin() {
     });
     if (ok) toast("ส่งคำขอแล้ว รอผู้ดูแลระบบอนุมัติ", "ok");
   });
-  $("[name=identity]").focus();
+  idEl.focus();
 }
 
 // admins: install the newest version from GitHub right now (no waiting for the 5-minute check)
