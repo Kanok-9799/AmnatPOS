@@ -86,6 +86,32 @@ routerAdd(
   $apis.requireAuth("users")
 );
 
+// One-time, run by an admin from Data > Officer (owner's choice): staff imported from SabuySoft who still
+// have the random password (must_change_pw on, never set their own) get password = user name, as in the
+// old program. Admin accounts and anyone who already set a password are left alone.
+routerAdd(
+  "POST",
+  "/api/pos/officers/username-passwords",
+  (e) => {
+    if (e.auth.getString("role") !== "admin") throw new ForbiddenError("ใช้ได้เฉพาะผู้ดูแลระบบ (admin)");
+    const body = e.requestInfo().body || {};
+    const list = $app.findRecordsByFilter("users", "must_change_pw = true && role != 'admin' && username != ''", "username", 0, 0).filter((u) => u.getString("username").length >= 4);
+    const names = list.map((u) => u.getString("username"));
+    if (body.apply) {
+      $app.runInTransaction((tx) => {
+        for (const u0 of list) {
+          const u = tx.findRecordById("users", u0.id);
+          u.setPassword(u.getString("username"));
+          u.set("must_change_pw", false);
+          tx.save(u);
+        }
+      });
+    }
+    return e.json(200, { count: names.length, names });
+  },
+  $apis.requireAuth("users")
+);
+
 // ---------- sell ----------
 routerAdd(
   "POST",

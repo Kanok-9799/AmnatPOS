@@ -45,6 +45,7 @@ export async function render(app) {
       <button type="button" id="b_cancel" class="ic greenbtn"><i class="r">✖</i>Cancel (ยกเลิก)</button>
       <button type="button" id="b_access" class="ic violet">Access Level (เมนูที่ใช้งานได้)</button>
       <button type="button" id="b_pw" class="ic violet">Set User Name Password (ตั้งรหัสผ่าน)</button>
+      ${auth.isAdmin ? '<button type="button" id="b_unpw" class="ic violet" title="พนักงานที่นำเข้าจาก SabuySoft และยังไม่เคยตั้งรหัสเอง: ตั้งรหัสผ่านให้เท่ากับชื่อผู้ใช้ เข้าระบบแบบโปรแกรมเดิม">รหัสผ่าน = ชื่อผู้ใช้ (พนักงานเก่า)</button>' : ""}
       <span class="sp"></span>
       <button type="button" id="b_search" class="ic plain">🔍 Search (ค้นหา)</button>
     </div>
@@ -156,6 +157,16 @@ export async function render(app) {
     if (!auth.can("ManageAccessLevel")) return toast(NOPERM, "err");
     if (u.role === "admin") return toast("ผู้ดูแลระบบ (admin) ใช้ได้ทุกเมนูเสมอ");
     if (await accessLevel(u)) search(false);
+  });
+  $("#b_unpw")?.addEventListener("click", async () => {
+    try {
+      const r = await api("/pos/officers/username-passwords", { method: "POST", body: {} });
+      if (!r.count) return toast("ไม่มีพนักงานที่ยังใช้รหัสสุ่มอยู่ (ทุกคนตั้งรหัสเองแล้ว)");
+      if (!(await confirmBox(`ตั้งรหัสผ่าน = ชื่อผู้ใช้ ให้พนักงาน ${r.count} คนที่ยังไม่เคยตั้งรหัสเอง?\n${r.names.join(", ")}\n(ไม่แตะ admin และคนที่ตั้งรหัสเองแล้ว)`, "ตั้งรหัส"))) return;
+      await api("/pos/officers/username-passwords", { method: "POST", body: { apply: true } });
+      toast(`ตั้งรหัสผ่าน = ชื่อผู้ใช้ ให้ ${r.count} คนแล้ว`, "ok");
+      search(false);
+    } catch (err) { toast(err.message, "err"); }
   });
   $("#b_pw").addEventListener("click", async () => {
     const u = need();
@@ -294,8 +305,8 @@ async function passwordDialog(u) {
     title: `Set User Name Password (ตั้งรหัสผ่าน): ${u.name}`,
     body: `<div class="g2"><label>ชื่อผู้ใช้ (เข้าระบบ)<input name="username" value="${esc(u.username || "")}" pattern="[A-Za-z0-9._\\-]*" maxlength="40"></label>
       <label>อีเมล (เข้าระบบได้เหมือนกัน)<input name="email" type="email" value="${esc(u.email || "")}"></label></div>
-      <div class="g2"><label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัว, เว้นว่าง = ไม่เปลี่ยน)<input name="password" type="password" minlength="8" autocomplete="new-password"></label>
-      <label>ยืนยันรหัสผ่านใหม่<input name="passwordConfirm" type="password" minlength="8" autocomplete="new-password"></label></div>
+      <div class="g2"><label>รหัสผ่านใหม่ (อย่างน้อย 4 ตัว, เว้นว่าง = ไม่เปลี่ยน)<input name="password" type="password" minlength="4" autocomplete="new-password"></label>
+      <label>ยืนยันรหัสผ่านใหม่<input name="passwordConfirm" type="password" minlength="4" autocomplete="new-password"></label></div>
       <p><label class="chk"><input type="checkbox" name="must_change_pw" ${u.must_change_pw ? "checked" : ""}> ให้พนักงานตั้งรหัสผ่านใหม่เองตอนเข้าระบบครั้งถัดไป</label></p>
       <p class="mut">ตั้งรหัสชั่วคราวให้พนักงาน แล้วติ๊กช่องนี้ไว้ พนักงานจะต้องตั้งรหัสของตัวเองก่อนใช้งาน</p>`,
     buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],

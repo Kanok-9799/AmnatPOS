@@ -134,8 +134,9 @@ class PB:
 
 
 def import_officers(pb, cur, branch_id, admins=(), ask_password=()):
-    """Officer -> users. Log in name = Officer.UN. New users get a random password nobody knows and
-    must_change_pw, so an admin sets a temporary one (Data > Officer) and the person then picks their own.
+    """Officer -> users. Log in name = Officer.UN. SabuySoft's Officer.PW cannot be turned back into the
+    real password, so (owner's choice) a new staff user's password is their user name, as they log in the
+    old way. Admins (--admin) get a random password + must_change_pw instead (or one typed with --ask-password).
     Re-running updates name/code only: role, branch, rights and password set in AmnatPOS are kept."""
     print("พนักงาน")
     offs = rows(cur, "SELECT OfficerNumber, OfficerCode, UN, Name, Tel, Mobile, Status FROM Officer")
@@ -168,13 +169,15 @@ def import_officers(pb, cur, branch_id, admins=(), ask_password=()):
             reqs.append({"method": "PATCH", "url": f"/api/collections/users/records/{uid}", "body": body})
         else:
             allowed, total = rights.get(o["OfficerNumber"], (0, 0))
-            pw = secrets.token_urlsafe(18)
+            is_admin = un.lower() in admins
+            # staff: password = user name (min 4, see migration 1765390000); admins: random until set
+            pw = un if not is_admin and len(un) >= 4 else secrets.token_urlsafe(18)
             own = un.lower() in ask_password
             if own and not pb.dry:
                 # typed by the person running the import, never stored in a file or on the command line
                 pw = getpass.getpass(f"  ตั้งรหัสผ่านสำหรับ {un} (อย่างน้อย 8 ตัว): ")
             reqs.append({"method": "POST", "url": "/api/collections/users/records", "body": {
-                **body, "id": uid, "username": un, "password": pw, "passwordConfirm": pw, "must_change_pw": not own,
+                **body, "id": uid, "username": un, "password": pw, "passwordConfirm": pw, "must_change_pw": not own and pw != un,
                 # every right in SabuySoft -> manager (an admin can raise or lower it later)
                 "role": "admin" if un.lower() in admins else "manager" if total and allowed == total else "cashier",
                 "branch": branch_id, "active": o["Status"] is None,
@@ -184,7 +187,7 @@ def import_officers(pb, cur, branch_id, admins=(), ask_password=()):
         if r.status_code != 200:
             sys.exit(f"นำเข้าพนักงานไม่สำเร็จ: {r.text[:2000]}")
     print(f"  พนักงาน: {len(reqs)} คน" + (f" (ข้าม {', '.join(skipped)}: ชื่อผู้ใช้ซ้ำกับคนอื่นในระบบใหม่)" if skipped else ""))
-    print("  ตั้งรหัสผ่านชั่วคราวให้แต่ละคนที่ ข้อมูล > Officer (พนักงาน) แล้วเขาจะตั้งรหัสเองตอนเข้าครั้งแรก")
+    print("  พนักงานใหม่: รหัสผ่าน = ชื่อผู้ใช้ (เข้าระบบแบบเดิม) · admin: ตั้งรหัสที่ ข้อมูล > Officer (พนักงาน)")
 
 
 def rows(cur, sql, *params):
