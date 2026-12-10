@@ -44,6 +44,8 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 // h: page; soon: phase it is planned for (opens a placeholder page); off: greyed out like in SabuySoft;
 // sub: flyout submenu; act: action; p: Access Level right needed (Data > Officer > Access Level); x: AmnatPOS-only item (not in SabuySoft)
 const S = (t, phase = 2, extra = {}) => ({ t, soon: phase, ...extra });
+// a menu item's right; "A|B" = either right opens it
+const canP = (p) => String(p).split("|").some((k) => auth.can(k));
 const MENU = [
   { t: "File (ไฟล์)", items: [
     { t: "Smart Menu (เมนูแบบใช้งานง่าย)", act: "smart", k: "F12" },
@@ -121,7 +123,9 @@ const MENU = [
     { t: "Stock Adjustment (ปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/stock-adjust", p: "StockAdjustment" },
     { t: "Stock Adjustment View (ดูรายการปรับปรุงจำนวนสินค้าในคลังสินค้า)", h: "#/stock-adjusts", p: "StockAdjustmentDetail" },
     "-",
-    { t: "โอนสินค้าระหว่างสาขา", h: "#/transfer", x: true, p: "StockTransfer" },
+    { t: "Stock Out (โอนสินค้าออก)", h: "#/stock-out", p: "StockOut|StockTransfer" },
+    { t: "Stock In (รับสินค้าเข้า)", h: "#/stock-in", p: "StockIn|StockTransfer" },
+    { t: "Stock In Out View (รายการโอนสินค้า เข้า-ออก)", h: "#/transfers", p: "StockInOutDetail|StockTransfer" },
     { t: "ยืมสินค้าข้ามร้าน/สาขา", h: "#/loans", x: true, p: "StockLoan" },
   ] },
   { t: "Sell (ขาย)", p: "GroupSell", items: [
@@ -222,7 +226,10 @@ const ROUTES = {
   "/moves": () => import("./pages/stock.js").then((m) => ({ render: m.renderMoves })),
   "/loans": () => import("./pages/loans.js"),
   "/loan-new": () => import("./pages/loans.js").then((m) => ({ render: m.renderNew })),
-  "/transfer": () => import("./pages/stock.js").then((m) => ({ render: m.renderTransfer })),
+  "/transfer": () => import("./pages/transfer.js").then((m) => ({ render: m.renderOut })),
+  "/stock-out": () => import("./pages/transfer.js").then((m) => ({ render: m.renderOut })),
+  "/stock-in": () => import("./pages/transfer.js").then((m) => ({ render: m.renderIn })),
+  "/transfers": () => import("./pages/transfer.js").then((m) => ({ render: m.renderView })),
   "/products": () => import("./pages/products.js"),
   "/masters": () => import("./pages/masters.js"),
   "/groups": () => import("./pages/extended.js").then((m) => ({ render: m.renderGroups })),
@@ -260,7 +267,7 @@ function renderSoon(app) {
 const menuHref = (i) => (i.h ? i.h : i.soon !== undefined ? `#/soon?t=${encodeURIComponent(i.t)}&p=${i.soon}` : "");
 function menuItems(items, mgr) {
   return items
-    .filter((i) => i === "-" || ((!i.m || mgr) && (!i.p || auth.can(i.p)) && (!i.br || canSwitch)))
+    .filter((i) => i === "-" || ((!i.m || mgr) && (!i.p || canP(i.p)) && (!i.br || canSwitch)))
     .map((i) => {
       if (i === "-") return "<hr>";
       if (i.off) return `<span class="off">${esc(i.t)}</span>`;
@@ -282,7 +289,7 @@ function pageAllowed() {
   MENU.forEach((g) => walk(g.items));
   let hits = all.filter((i) => i.h === h);
   if (!hits.length) hits = all.filter((i) => i.h && i.h === h.split("?")[0]);
-  return !hits.length || hits.some((i) => !i.p || auth.can(i.p));
+  return !hits.length || hits.some((i) => !i.p || canP(i.p));
 }
 // the menu item that opened the current page, for the title line and Windows > 1.
 function currentItem() {
@@ -303,7 +310,7 @@ let canSwitch = false;
 async function buildMenu() {
   const mgr = auth.isManager;
   canSwitch = (await switchableBranches().catch(() => [])).length > 1;
-  $("#menu").innerHTML = MENU.filter((g) => (!g.m || mgr) && (!g.p || auth.can(g.p)))
+  $("#menu").innerHTML = MENU.filter((g) => (!g.m || mgr) && (!g.p || canP(g.p)))
     .map((g) => `<div class="mi"><button type="button">${esc(g.t)}</button><div class="dd">${menuItems(g.items, mgr)}</div></div>`)
     .join("") + `<button type="button" id="fsbtn" class="fsbtn" title="ย่อ/ขยาย เต็มจอ (F11)">⛶ เต็มจอ</button>`;
   // full screen on/off, next to Help (owner's request)
@@ -366,7 +373,7 @@ function runAct(act) {
 // File > Smart Menu (F12): the same menu as big buttons, group by group, like SabuySoft's Smart Menu window
 function smartGroups() {
   const mgr = auth.isManager;
-  const ok = (i) => (!i.m || mgr) && (!i.p || auth.can(i.p)) && (!i.br || canSwitch);
+  const ok = (i) => (!i.m || mgr) && (!i.p || canP(i.p)) && (!i.br || canSwitch);
   const flat = (items) =>
     items.flatMap((i) => {
       if (i === "-" || !ok(i) || i.act === "smart" || i.act === "current") return [];
@@ -376,7 +383,7 @@ function smartGroups() {
       }
       return [{ t: i.t, href: menuHref(i), act: i.act, off: i.off, x: i.x }];
     });
-  return MENU.filter((g) => g.t !== "Windows" && (!g.m || mgr) && (!g.p || auth.can(g.p)))
+  return MENU.filter((g) => g.t !== "Windows" && (!g.m || mgr) && (!g.p || canP(g.p)))
     .map((g) => ({ key: g.t.split(" ")[0], t: g.t, items: flat(g.items) }))
     .filter((g) => g.items.length);
 }
@@ -652,7 +659,9 @@ function checkSession() {
 setInterval(checkSession, 30 * 1000);
 $("#logout").addEventListener("click", logout);
 
-document.addEventListener("keydown", (e) => {
+// on window, so a page's own F2 (Buy: Auto Input, Stock Out: Add Barcode) runs first and keeps the key
+window.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented) return;
   if (e.key === "F2") {
     e.preventDefault();
     location.hash = "#/sell";

@@ -1008,3 +1008,23 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .pwwin .pcbtns { display: flex; justify-content: space-between; margin-top: 12px; }
 .pwwin .okbtn { background: #fff; border: 1px solid #999; padding: 4px 24px; }
 .pwwin .cancelbtn { background: #fff; color: #000; border: 1px solid #999; padding: 4px 24px; }
+
+/* Stock Out / Stock In like SabuySoft */
+.trwin { display: flex; flex-direction: column; gap: 4px; height: 100%; background: #dfe9f5; padding: 4px; }
+.trwin .trtitle { background: #fff; padding: 4px 10px; border: 1px solid #c8d3e0; }
+.trwin .tr-head { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.trwin .tr-head label { display: flex; flex-direction: column; font-size: 13px; }
+.trwin .tr-head label.grow { flex: 1; min-width: 200px; }
+.trwin .tr-head select { min-width: 240px; }
+.trwin .tr-off { display: flex; gap: 8px; }
+.trwin .tr-off output { background: #eee; border: 1px solid #ccc; padding: 3px 6px; min-width: 60px; color: #080; }
+.trwin .tr-off label.grow output { min-width: 220px; }
+.trwin .vgrid { flex: 1; min-height: 160px; overflow: auto; background: #fff; border: 1px solid #b9c6d6; }
+.trwin .tr-lines input.qty { width: 90px; }
+.trwin .tr-foot { display: flex; gap: 8px; align-items: center; }
+.trwin .tr-foot .sp { flex: 1; }
+.trwin .okbtn { background: #ffff66; color: #000; border: 1px solid #b8b800; padding: 5px 26px; }
+.trwin .cxbtn { background: #ff6a55; color: #fff; border: 1px solid #b2190c; padding: 5px 22px; }
+.trwin .pinkbtn { background: #ffd6e0; border: 1px solid #d99; padding: 5px 18px; }
+.bview #grid tr.wait td { background: #fff7a8; }
+.trwin .vcap { display: flex; justify-content: space-between; font-size: 13px; }
