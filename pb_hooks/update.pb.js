@@ -71,3 +71,42 @@ routerAdd(
   },
   $apis.requireAuth("users")
 );
+
+// Help > About AmnatPOS (like About SabuySoft): program version (VERSION file written by update.sh) and
+// database version (the last migration that ran)
+routerAdd(
+  "GET",
+  "/api/pos/about",
+  (e) => {
+    let version = "", versionDate = "";
+    try {
+      const f = `${__hooks}/../VERSION`;
+      version = toString($os.readFile(f)).trim();
+      versionDate = new Date($os.stat(f).modTime().unix() * 1000).toISOString();
+    } catch (_) {}
+    const rows = arrayOf(new DynamicModel({ file: "", applied: 0 }));
+    $app.db().newQuery("SELECT file, applied FROM _migrations ORDER BY applied DESC, file DESC LIMIT 1").all(rows);
+    const db = rows.length ? rows[0] : null;
+    return e.json(200, { version, version_date: versionDate, db_version: db ? db.file.replace(/\.js$/, "") : "", db_date: db ? new Date(db.applied / 1000).toISOString() : "" });
+  },
+  $apis.requireAuth("users")
+);
+
+// Help > Update Detail: what changed in each version = the commits on GitHub (newest first)
+routerAdd(
+  "GET",
+  "/api/pos/update/log",
+  (e) => {
+    const repo = $os.getenv("AMNATPOS_UPDATE_REPO") || "Kanok-9799/AmnatPOS";
+    const ref = $os.getenv("AMNATPOS_UPDATE_REF") || "main";
+    try {
+      const res = $http.send({ url: `https://api.github.com/repos/${repo}/commits?sha=${encodeURIComponent(ref)}&per_page=40`, method: "GET", headers: { Accept: "application/vnd.github+json", "User-Agent": "AmnatPOS" }, timeout: 15 });
+      if (res.statusCode !== 200) return e.json(200, { ok: false, error: "GitHub " + res.statusCode, items: [] });
+      const items = (res.json || []).map((c) => ({ sha: String(c.sha || "").slice(0, 7), date: c.commit && c.commit.committer ? c.commit.committer.date : "", message: c.commit ? String(c.commit.message || "") : "" }));
+      return e.json(200, { ok: true, items });
+    } catch (err) {
+      return e.json(200, { ok: false, error: String(err), items: [] });
+    }
+  },
+  $apis.requireAuth("users")
+);

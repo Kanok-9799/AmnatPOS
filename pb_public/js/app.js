@@ -196,7 +196,7 @@ const MENU = [
     S("Online Help (คู่มือการใช้งานออนไลน์)", 3),
     S("Online Video Help (วิดีโอแนะนำการใช้งานออนไลน์)", 3),
     "-",
-    S("Update Detail", 3),
+    { t: "Update Detail", h: "#/update-detail" },
     { t: "About AmnatPOS", act: "about" },
   ] },
 ];
@@ -250,6 +250,7 @@ const ROUTES = {
   "/password": () => import("./pages/settings.js").then((m) => ({ render: m.renderPassword })),
   "/backup": () => import("./pages/settings.js").then((m) => ({ render: m.renderBackup })),
   "/update": () => import("./pages/settings.js").then((m) => ({ render: m.renderUpdate })),
+  "/update-detail": () => import("./pages/settings.js").then((m) => ({ render: m.renderUpdateDetail })),
   "/config": () => import("./pages/settings.js").then((m) => ({ render: m.renderConfig })),
   "/report-sales": () => import("./pages/reports.js"),
   "/report-stock": () => import("./pages/reports.js").then((m) => ({ render: m.renderStock })),
@@ -377,7 +378,7 @@ function runAct(act) {
   if (act === "logout") logout();
   if (act === "branch") pickBranch();
   if (act === "smart") smartMenu();
-  if (act === "about") toast("AmnatPOS ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด");
+  if (act === "about") showAbout();
 }
 // File > Smart Menu (F12): the same menu as big buttons, group by group, like SabuySoft's Smart Menu window
 function smartGroups() {
@@ -645,6 +646,18 @@ async function updateNow() {
     btn.disabled = false;
     btn.textContent = "⟳ อัปเดตทันที";
   }
+}
+
+// Help > About AmnatPOS, laid out like About SabuySoft: program version and database version
+async function showAbout() {
+  let a = {};
+  try { a = await api("/pos/about"); } catch (_) {}
+  const d = (iso) => (iso ? new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "numeric", year: "numeric" }) : "");
+  dialog({
+    title: "About AmnatPOS",
+    body: `<div class="aboutwin"><img src="img/app-logo.png" alt=""><div><b>AmnatPOS</b><br>Program Version ${esc(a.version ? a.version.slice(0, 7) : "ไม่ทราบ (เครื่องทดสอบ)")} ${a.version_date ? `( ${d(a.version_date)} )` : ""}<br>Database Version ${esc(a.db_version || "-")} ${a.db_date ? `( ${d(a.db_date)} )` : ""}<br>ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด</div></div>`,
+    buttons: [{ label: "⏻ Close", value: null }],
+  });
 }
 
 function logout() {

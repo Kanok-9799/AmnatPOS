@@ -1104,3 +1104,10 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .bview.upview { grid-template-rows: auto auto minmax(160px, 1fr) auto auto minmax(120px, 0.8fr) auto; }
 .upview tr.uplate td { color: #c00; }
 .rpview .row2, .upview .row2 { display: flex; gap: 4px; }
+.aboutwin { display: flex; gap: 14px; align-items: center; line-height: 1.6; }
+.aboutwin img { width: 90px; }
+.rpwin.udwin { max-width: 900px; }
+.udlog { background: #fff; border: 1px solid #aaa; height: calc(100vh - 170px); overflow: auto; padding: 8px; font-size: 13px; }
+.udlog .udv { margin-bottom: 12px; }
+.udlog .udt { padding-left: 18px; }
+.udlog .udl { padding-left: 36px; color: #333; white-space: pre-wrap; }

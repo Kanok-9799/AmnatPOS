@@ -111,6 +111,20 @@ export async function renderBackup(app) {
 }
 
 // File > Update Program: admins update the program from GitHub here, no Terminal needed.
+// Help > Update Detail, like SabuySoft: what changed in each version (the program's history on GitHub)
+export async function renderUpdateDetail(app) {
+  app.innerHTML = `<div class="rpwin udwin"><div class="rptitle">Update Detail</div><div id="udlog" class="udlog">กำลังโหลด...</div>
+    <div class="rpbtn"><button type="button" id="b_close" class="closebtn">⏻ <u>C</u>lose</button></div></div>`;
+  $("#b_close").addEventListener("click", () => (location.hash = "#/"));
+  const r = await api("/pos/update/log").catch((err) => ({ ok: false, error: err.message, items: [] }));
+  if (!r.ok) return ($("#udlog").textContent = "ติดต่อ GitHub ไม่ได้ ลองใหม่ภายหลัง (" + (r.error || "") + ")");
+  $("#udlog").innerHTML = r.items.map((c) => {
+    const lines = c.message.split("\n").map((l) => l.trimEnd()).filter((l) => l && !/^(Co-Authored-By|Claude-Session|Signed-off-by):/i.test(l));
+    const [title, ...rest] = lines;
+    return `<div class="udv"><b>Version ${esc(c.sha)} (${esc(thDate(c.date, false))})</b><div class="udt">- ${esc(title || "")}</div>${rest.map((l) => `<div class="udl">${esc(l.replace(/^[-*]\s*/, "- "))}</div>`).join("")}</div>`;
+  }).join("") || "ยังไม่มีข้อมูล";
+}
+
 export async function renderUpdate(app) {
   // laid out like SabuySoft's "SabuySoft Update" window: Latest Version / Current Version, a big green Update Now, Close
   app.innerHTML = `<div class="card upwin" style="max-width:640px"><div class="uptitle">AmnatPOS Update</div>
