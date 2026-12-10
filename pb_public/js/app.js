@@ -472,7 +472,9 @@ async function renderLogin() {
       // Chrome fills saved logins a moment after the page opens: keep the fields read-only until clicked, then clear
       for (const el of [idEl, pwEl]) { el.readOnly = true; el.value = ""; }
       const clear = () => { if (!rem.checked && !typed) { idEl.value = ""; pwEl.value = ""; } };
-      setTimeout(clear, 300); setTimeout(clear, 1000);
+      setTimeout(clear, 300);
+      // after the browser's fill moment the fields are normal again (typing, Tab, password managers)
+      setTimeout(() => { clear(); idEl.readOnly = pwEl.readOnly = false; }, 1000);
     } else {
       idEl.readOnly = pwEl.readOnly = false;
       if (!idEl.value) idEl.value = localStorage.getItem(REM + ".user") || "";

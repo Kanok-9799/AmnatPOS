@@ -802,3 +802,5 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 th.csort { cursor: pointer; user-select: none; } th.csort:hover { background: #dde8f6; }
 .login .remember { display: flex; gap: 6px; align-items: center; margin: 6px 0 0; font-size: 14px; }
 .login .remember input { width: auto; }
+.pickpg { display: flex; gap: 4px; align-items: center; justify-content: flex-end; margin-top: 6px; font-size: 14px; }
+.pickpg button { padding: 2px 8px; }
