@@ -194,7 +194,7 @@ export async function pickProduct(initial = "", { showCost = false } = {}) {
       const need = () => rows[sel] || (toast("เลือกสินค้าก่อน", "err"), null);
       const after = async (rec) => { if (!rec) return; input.value = rec.name; await load(1); };
       $("#p_add", dlg).addEventListener("click", run(async () => after(await (await P()).editProduct(null, refs))));
-      $("#p_clone", dlg).addEventListener("click", run(async () => { const p = need(); if (p) after(await (await P()).editProduct({ ...p, id: undefined, code: "", barcode: "", name: p.name + " (copy)" }, { ...refs, clone: true })); }));
+      $("#p_clone", dlg).addEventListener("click", run(async () => { const p = need(); if (p) after(await (await P()).editProduct({ ...p, id: undefined, legacy_pn: 0, barcode: "", image: "" }, { ...refs, clone: true })); }));
       $("#p_edit", dlg).addEventListener("click", run(async () => { const p = need(); if (p) { const rec = await (await P()).editProduct(await col("products").get(p.id), refs); if (rec) await load(pg.page); } }));
       $("#p_del", dlg).addEventListener("click", run(async () => { const p = need(); if (p && (await (await P()).cancelProduct(p))) await load(pg.page); }));
       $("#u_add", dlg).addEventListener("click", run(async () => { const p = need(); if (p && (await (await P()).unitDialog(p, null))) await detail(); }));

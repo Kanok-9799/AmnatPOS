@@ -5,6 +5,7 @@
 import { api, auth, col, q } from "../api.js";
 import { myBranch, stockByBranch } from "../branch.js";
 import { productDuplicateWindow } from "./product-dups.js";
+import { pickContact } from "../pick.js";
 import { wheelPaging, sortableHeads } from "../paging.js";
 import { imageUrl, uploadImage, removeImage, imageFrom, linkFrom, fileFromLink, pickFiles } from "../product-image.js";
 import { $, $$, esc, fm, fq, dialog, toast, field, checkbox, select, formData, confirmBox } from "../ui.js";
@@ -79,7 +80,7 @@ export async function render(app) {
     <div class="pbottom">
       <div class="pic" id="pic"></div>
       <div class="ucol">
-        <div class="cap"><span>Unit Detail (รายการหน่วย)</span><span id="ucount">0 รายการ</span></div>
+        <div class="cap"><span>Unit Detail (รายการหน่วย) <b id="uname" class="uname"></b></span><span id="ucount">0 รายการ</span></div>
         <div class="grid" id="ugrid"></div>
       </div>
       <div class="closecell"><button type="button" id="b_close" class="cancelbtn">⏻ Close</button></div>
@@ -104,13 +105,12 @@ export async function render(app) {
   // ---------- Product Detail ----------
   const showCost = () => auth.can("CanViewCost") && $("#f_lastbuy")?.checked;
   function paintGrid() {
-    const heads = ["ID", "รหัสสินค้า", "Barcode หลัก", "ชื่อสินค้า", "หน่วยเล็กที่สุด", "#Stock", "#ราคาขาย 1", "#ราคาขาย 2", "#ราคาขาย 3", "กลุ่มสินค้า", "Brand (ยี่ห้อสินค้า)", "#ราคาขาย 4", "#ราคาขาย 5", "#ราคาขายต่ำสุด", "#ต้นทุนมาตรฐาน", ...NUMS.map((n) => `#จำนวนที่ได้ราคาช่อง ${n}`), "Location (ที่เก็บ)", ...(showCost() ? ["#ราคาซื้อล่าสุด ก่อน Vat"] : [])];
+    const heads = ["#ID", "รหัสสินค้า", "Barcode หลัก", "ชื่อสินค้า", "#Stock", "#ราคาขาย 1", "#ราคาขาย 2", "#ราคาขาย 3", "#ราคาขาย 4", "#ราคาขาย 5", "#ราคาขายต่ำสุด", "#ต้นทุนมาตรฐาน", "หน่วยเล็กที่สุด", ...NUMS.map((n) => `#จำนวนที่ได้ราคาช่อง ${n}`), "กลุ่มสินค้า", "Brand (ยี่ห้อสินค้า)", "Location (ที่เก็บ)", ...(showCost() ? ["#ราคาซื้อล่าสุด ก่อน Vat"] : [])];
     $("#pgrid").innerHTML = `<table><thead><tr>${heads.map((h) => (h[0] === "#" ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`)).join("")}</tr></thead><tbody>${items
       .map(
-        (p, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${p.active ? "" : "void"}"><td class="n">${p.legacy_pn || ""}</td><td>${esc(p.code)}</td><td>${esc(p.barcode)}</td><td class="nm">${esc(p.name)}</td><td>${esc(p.unit)}</td>
-        <td class="n">${fm(qtyOf(p))}</td><td class="n">${fm(p.price1)}</td><td class="n">${fm(p.price2)}</td><td class="n">${fm(p.price3)}</td>
-        <td>${esc(groupName.get(p.group) || "")}</td><td>${esc(brandName.get(p.brand) || "")}</td><td class="n">${fm(p.price4)}</td><td class="n">${fm(p.price5)}</td>
-        <td class="n">${fm(p.min_price)}</td><td class="n">${fm(p.std_cost)}</td>${NUMS.map((n) => `<td class="n">${fm(p["num_price" + n])}</td>`).join("")}<td>${esc(p.location || "")}</td>
+        (p, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${p.active ? "" : "void"}"><td class="n">${p.legacy_pn ? Number(p.legacy_pn).toLocaleString("en-US") : ""}</td><td>${esc(p.code)}</td><td>${esc(p.barcode)}</td><td class="nm">${esc(p.name)}</td>
+        <td class="n stk">${fm(qtyOf(p))}</td>${["price1", "price2", "price3", "price4", "price5", "min_price"].map((k) => `<td class="n pr${Number(p[k]) ? "" : " z"}">${fm(p[k])}</td>`).join("")}<td class="n${Number(p.std_cost) ? "" : " zc"}">${fm(p.std_cost)}</td><td>${esc(p.unit)}</td>
+        ${NUMS.map((n) => `<td class="n vol">${fm(p["num_price" + n])}</td>`).join("")}<td>${esc(groupName.get(p.group) || "")}</td><td>${esc(brandName.get(p.brand) || "")}</td><td>${esc(p.location || "")}</td>
         ${showCost() ? `<td class="n">${fm(p.last_buy_cost, 4)}</td>` : ""}</tr>`
       )
       .join("")}</tbody></table>`;
@@ -121,7 +121,7 @@ export async function render(app) {
     $("#pg_total").textContent = pages.toLocaleString("th-TH");
   }
   // click a column head to sort the whole result (Stock shows one branch, so it is not sortable on the server)
-  const sorter = sortableHeads($("#pgrid"), () => ["legacy_pn", "code", "barcode", "name", "unit", null, "price1", "price2", "price3", "group.name", "brand.name", "price4", "price5", "min_price", "std_cost", ...NUMS.map((n) => "num_price" + n), "location", ...(showCost() ? ["last_buy_cost"] : [])], (sort) => {
+  const sorter = sortableHeads($("#pgrid"), () => ["legacy_pn", "code", "barcode", "name", null, "price1", "price2", "price3", "price4", "price5", "min_price", "std_cost", "unit", ...NUMS.map((n) => "num_price" + n), "group.name", "brand.name", "location", ...(showCost() ? ["last_buy_cost"] : [])], (sort) => {
     if (!lastQuery) return;
     lastQuery.sort = sort || "name";
     loadPage(1).catch((e) => toast(e.message, "err"));
@@ -188,6 +188,7 @@ export async function render(app) {
     paintUnits();
     paintJoins();
     paintPic();
+    $("#uname").textContent = p ? p.name : "";
   }
   // ---------- picture: drop or paste (Ctrl+V) onto the box, double click to choose a file or take a photo ----------
   function paintPic() {
@@ -344,7 +345,7 @@ export async function render(app) {
   $("#b_add").addEventListener("click", async () => after(await editProduct(null, { groups, brands, suppliers })));
   $("#b_clone").addEventListener("click", async () => {
     const p = need();
-    if (p) after(await editProduct({ ...p, id: undefined, code: "", barcode: "", name: p.name + " (copy)" }, { groups, brands, suppliers, clone: true }));
+    if (p) after(await editProduct({ ...p, id: undefined, legacy_pn: 0, barcode: "", image: "" }, { groups, brands, suppliers, clone: true }));
   });
   $("#b_edit").addEventListener("click", async () => {
     const p = need();
@@ -421,6 +422,8 @@ export async function render(app) {
   }
   $("#b_purge")?.addEventListener("click", () => purge().catch((e) => toast(e.message, "err")));
   $("#b_pics")?.addEventListener("click", () => bulkPics().catch((e) => toast(e.message, "err")));
+  // like SabuySoft: the list is filled as soon as the window opens (first page of 100, sorted by name)
+  search().catch((e) => toast(e.message, "err"));
   return () => {
     document.removeEventListener("keydown", onKey);
     document.removeEventListener("paste", onPaste);
@@ -478,33 +481,133 @@ export async function cancelProduct(p) {
   return true;
 }
 
+// Product Add / Edit (เพิ่ม / แก้ไขรายการสินค้า): laid out like SabuySoft's window of the same name.
+// Clone opens the Add window filled from the chosen product (SabuySoft keeps name and code, clears barcode and picture).
 export async function editProduct(p, { groups, brands, suppliers, clone }) {
-  const isNew = !p || clone;
+  const isNew = !p || !p.id;
   const mgr = auth.can(isNew ? "AddProduct" : "EditProduct");
-  p = p || { active: true, vat: true, allow_decimal: false, unit: "ชิ้น" };
-  const num = (label, name) => field(label, name, p[name] || 0, 'type="number" step="any" min="0"');
-  return dialog({
-    title: clone ? `Clone: ${p.name}` : isNew ? "Add (เพิ่มสินค้า)" : `Edit (แก้ไข): ${p.name}`,
+  p = p ? { ...p } : { active: true, vat: true, allow_decimal: false, unit: "ชิ้น" };
+  const [last, units, br] = await Promise.all([
+    isNew ? col("products").list({ sort: "-legacy_pn", perPage: 1, fields: "legacy_pn", skipTotal: 1 }).catch(() => null) : null,
+    col("units").all({ sort: "name" }).catch(() => []),
+    myBranch().catch(() => null),
+  ]);
+  const pid = isNew ? (last?.items?.[0]?.legacy_pn || 0) + 1 : p.legacy_pn || "";
+  // Alert (เตือนเมื่อใกล้หมด) is per branch (Data > Product Extended > Set Reorder Point): the branch worked in
+  const alert = !isNew && br ? await col("product_alerts").first(`product = ${q(p.id)} && branch = ${q(br.id)}`).catch(() => null) : null;
+  const alertOn = alert && !alert.cancelled;
+  const n2 = (v) => Number(v || 0).toFixed(2);
+  const num = (name, v, extra = "") => `<input class="pe-n" type="number" step="any" min="0" name="${name}" value="${n2(v ?? p[name])}" ${extra}>`;
+  const sup = suppliers.find((x) => x.id === p.main_supplier);
+  const unitOpts = [...new Set([p.unit, ...units.map((u) => u.name)].filter(Boolean))];
+  const costEx = Number(p.last_buy_cost || 0);
+  const costIn = costEx * 1.07;
+  const profit = (v) => (costIn > 0 ? `กำไร ${(((Number(v) || 0) - costIn) / costIn * 100).toFixed(2)}%` : "");
+  const priceHead = (lab, name) => `<div class="pe-ph">${!isNew && mgr ? `<span class="pe-pf" data-pf="${name}">${profit(p[name])}</span>` : ""}<span>${lab}</span></div>`;
+  let picFile = null;
+  const ok = await dialog({
+    title: isNew ? "Product Add ( เพิ่มรายการสินค้า )" : "Product Edit ( แก้ไขรายการสินค้า )",
     wide: true,
-    body: `<fieldset ${mgr ? "" : "disabled"} style="border:0;padding:0;margin:0;display:grid;gap:10px">
-      <div class="g3">${field("รหัสสินค้า", "code", p.code)}${field("Barcode หลัก", "barcode", p.barcode)}${field("หน่วยเล็กที่สุด", "unit", p.unit, 'list="unitlist" required')}</div>
-      ${field("ชื่อสินค้า", "name", p.name, "required")}
-      <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n)).join("")}</div>
-      <div class="g5">${num("ราคาขายต่ำสุด", "min_price")}${NUMS.map((n) => num(`จำนวนที่ได้ราคาช่อง ${n}`, "num_price" + n)).join("")}</div>
-      <div class="g5">${num("ต้นทุนมาตรฐาน", "std_cost")}
-        ${select("กลุ่มสินค้า", "group", [["", "- ไม่ระบุกลุ่มสินค้า -"], ...groups.filter((g) => g.active || g.id === p.group).map((g) => [g.id, g.name])], p.group)}${select("Brand (ยี่ห้อสินค้า)", "brand", [["", "- ไม่ระบุยี่ห้อสินค้า -"], ...brands.filter((g) => g.active || g.id === p.brand).map((g) => [g.id, g.name])], p.brand)}
-        ${select("Supplier หลัก", "main_supplier", [["", "-"], ...suppliers.map((g) => [g.id, g.name])], p.main_supplier)}</div>
-      <div class="g3">${field("Location (ที่เก็บ)", "location", p.location)}${field("Comment", "comment", p.comment)}<span></span></div>
-      <div class="row">${checkbox("จำนวนเป็นทศนิยมได้ (เช่น กิโลกรัม)", "allow_decimal", p.allow_decimal)}${checkbox("คิด VAT", "vat", p.vat)}${checkbox("สินค้าขายดี (F7)", "hot", p.hot)}${checkbox("ใช้งาน", "active", p.active)}</div>
-      ${isNew ? '<p class="mut">หน่วยใหญ่ (เช่น ลัง, คิว) เพิ่มได้ที่ Unit Detail ด้านล่างหลังบันทึกสินค้า</p>' : `<p class="mut">คงเหลือ ${fq(p.stock_qty)} ${esc(p.unit)} · ทุนซื้อล่าสุด ${fm(p.last_buy_cost, 4)} (ไม่รวม VAT ต่อ ${esc(p.unit)}) · ปรับสต็อกได้ที่เมนู Stock</p>`}
+    body: `<fieldset ${mgr ? "" : "disabled"} class="pe">
+      <div class="pe-top">
+        <div class="pe-l">
+          <label class="pe-r req">* Name (ชื่อสินค้า)</label><input name="name" value="${esc(p.name || "")}" required autofocus class="pe-w3">
+          <label class="pe-r">Product Code</label><input name="code" value="${esc(p.code || "")}" class="pe-w1"><span></span>
+          <label class="pe-r">Main Barcode (บาร์โค้ดหลัก)</label><input name="barcode" value="${esc(p.barcode || "")}" class="pe-w1">${isNew ? `<label class="chk"><input type="checkbox" id="pe_auto"> Auto Generate Code (Same as ID)</label>` : "<span></span>"}
+          <button type="button" class="pe-picbtn" id="pe_pic">Picture Location (ไฟล์รูปภาพ)</button><input id="pe_picname" readonly class="pe-w3" value="${esc(p.image || "")}">
+          <label class="pe-r">Product Group (กลุ่มสินค้า)</label><select name="group" class="pe-w2">${[["", "- ไม่ระบุกลุ่มสินค้า -"], ...groups.filter((g) => g.active !== false || g.id === p.group).map((g) => [g.id, g.name])].map(([v, t]) => `<option value="${esc(v)}" ${v === (p.group || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select><span></span>
+          <label class="pe-r">Brand (ยี่ห้อสินค้า)</label><select name="brand" class="pe-w2">${[["", "- ไม่ระบุยี่ห้อสินค้า -"], ...brands.filter((g) => g.active !== false || g.id === p.brand).map((g) => [g.id, g.name])].map(([v, t]) => `<option value="${esc(v)}" ${v === (p.brand || "") ? "selected" : ""}>${esc(t)}</option>`).join("")}</select><span></span>
+          <label class="pe-r">Main Supplier (ผู้จำหน่ายหลัก)</label><div class="pe-sup"><input id="pe_sup" readonly value="${esc(sup?.name || "")}" title="ดับเบิลคลิกเพื่อล้าง"><input type="hidden" name="main_supplier" value="${esc(p.main_supplier || "")}"><button type="button" id="pe_f5" class="pe-f5">[F5] Select From List</button></div><span></span>
+          <label class="pe-r">Small Unit (หน่วยเล็กที่สุด)</label><div class="pe-unit"><input name="unit" value="${esc(p.unit || "")}" list="pe_units" required><datalist id="pe_units">${unitOpts.map((u) => `<option value="${esc(u)}">`).join("")}</datalist><span class="pe-hint">&lt;- ถ้าไม่มีให้เลือกสามารถพิมพ์เข้าไปได้</span></div>
+          <label class="chk pe-hot"><input type="checkbox" name="hot" ${p.hot ? "checked" : ""}> Hot Product</label>
+          <span></span><label class="chk"><input type="checkbox" name="allow_decimal" ${p.allow_decimal ? "checked" : ""}> Allow Decimal (จำนวนสินค้าเป็นทศนิยมได้)</label>
+        </div>
+        <div class="pe-id"><div><label>Product ID</label><output class="pe-pid">${esc(String(pid))}</output></div><div class="pe-picbox" id="pe_picbox">${!clone && p.id && imageUrl(p) ? `<img src="${imageUrl(p)}" alt="">` : ""}</div></div>
+      </div>
+      <div class="pe-price">
+        <div class="pe-cost">${!isNew && auth.can("CanViewCost") ? `<label>ซื้อล่าสุดก่อน Vat</label><output>${fm(costEx)}</output><label>ซื้อล่าสุดรวม Vat</label><output>${fm(costIn)}</output>` : ""}</div>
+        <div class="pe-plab"><b>Standard Price</b><br>(ราคาขายมาตรฐาน)</div>
+        ${[1, 2, 3, 4, 5].map((n) => `<div>${priceHead("ราคาขาย " + n, "price" + n)}${num("price" + n)}</div>`).join("")}<div>${priceHead("ราคาขายต่ำสุด", "min_price")}${num("min_price")}</div>
+        <div class="pe-plab"><b>Volume</b> (จำนวนที่สัมพันธ์ กับช่องราคาขาย)</div>
+        <div><div class="pe-ph"><span>จำนวนที่ได้ราคาช่อง 1</span></div><output class="pe-v1">มากกว่า 0 ขึ้นไป</output></div>
+        ${NUMS.map((n) => `<div><div class="pe-ph"><span>จำนวนที่ได้ราคาช่อง ${n}</span></div>${num("num_price" + n, undefined, 'class="pe-n g"')}</div>`).join("")}
+        <div><div class="pe-ph"><span>Use Extra Volume</span></div><select name="extra_volume"><option value="">- ไม่ใช้ -</option></select></div>
+      </div>
+      <div class="pe-more">
+        <label class="pe-r">Standard Cost (ต้นทุนมาตรฐาน)</label>${num("std_cost")}<span></span><span></span><span></span><span></span>
+        <label class="chk pe-vat"><input type="checkbox" name="vat" ${p.vat !== false ? "checked" : ""}> VAT (คิดภาษีในใบขายที่มีภาษี)</label>
+        <label class="pe-r">Member Discount (ส่วนลดสมาชิก 1)</label><span class="pe-pc">${num("member_disc1")} %</span><label class="pe-r">(ส่วนลดสมาชิก 2)</label><span class="pe-pc">${num("member_disc2")} %</span><label class="pe-r">(ส่วนลดสมาชิก 3)</label><span class="pe-pc">${num("member_disc3")} %</span>
+        <label class="chk"><input type="checkbox" id="pe_alert" ${alertOn ? "checked" : ""}> Alert (เตือนเมื่อใกล้หมด)</label>
+        <label class="pe-r">Dimension (ขนาด) - Width (กว้าง) - W</label>${num("width")}<label class="pe-r">Length (ยาว) - L</label>${num("length")}<label class="pe-r">Height (สูง) - H</label>${num("height")}
+        <span class="pe-al">${num("", alert?.alert_qty, `id="pe_aq" ${alertOn ? "" : "disabled"}`)} <i>&lt;- จำนวนที่เตือน</i></span>
+        <label class="pe-r">Net Weight (น้ำหนัก)</label>${num("net_weight")}<span></span><label class="pe-r pe-gw">Gross Weight (น้ำหนักรวมบรรจุภัณฑ์)</label>${num("gross_weight")}
+        <span class="pe-al">${num("", alert?.must_have_qty, `id="pe_mq" ${alertOn ? "" : "disabled"}`)} <i>&lt;- จำนวนที่ต้องการให้มี</i></span>
+      </div>
+      <div class="pe-loc">
+        <label class="pe-r">Location (ที่เก็บสินค้า)</label><input name="location" value="${esc(p.location || "")}" class="pe-locin">
+        <div class="pe-r pe-mlc"><label class="chk"><input type="checkbox" id="pe_ml" ${String(p.comment || "").includes("\n") ? "checked" : ""}> (Multi Line)</label><span>Comment (หมายเหตุ)</span></div><span id="pe_cm">${String(p.comment || "").includes("\n") ? `<textarea name="comment" rows="3">${esc(p.comment || "")}</textarea>` : `<input name="comment" value="${esc(p.comment || "")}">`}</span>
+      </div>
+      ${!isNew ? `<div class="pe-st"><label class="pe-r">Status (สถานะ)</label><label class="chk"><input type="checkbox" id="pe_notuse" ${p.active === false ? "checked" : ""}> Not use (ไม่ใช้แล้ว)</label></div>` : ""}
       </fieldset>`,
-    buttons: mgr ? [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }] : [{ label: "ปิด", value: null }],
+    buttons: mgr
+      ? [{ label: isNew ? "✔ OK (เพิ่ม)" : "✔ OK (แก้ไข)", value: true, cls: "p pe-ok", submit: true }, { label: isNew ? "✖ Close" : "✖ Cancel", value: null, cls: "pe-close" }]
+      : [{ label: "ปิด", value: null }],
+    onOpen(dlg) {
+      dlg.classList.add("pedlg");
+      const fs = dlg.querySelector("fieldset");
+      // buttons on the right like SabuySoft: OK first, then Close / Cancel
+      dlg.querySelector(".dlg-btns").classList.add("pe-btns");
+      const pickSup = async () => {
+        const s = await pickContact("suppliers", "เลือกผู้จำหน่าย (Supplier)");
+        if (!s) return;
+        $("#pe_sup", dlg).value = s.name;
+        $("[name=main_supplier]", dlg).value = s.id;
+      };
+      $("#pe_f5", dlg).addEventListener("click", pickSup);
+      $("#pe_sup", dlg).addEventListener("click", pickSup);
+      $("#pe_sup", dlg).addEventListener("dblclick", () => { $("#pe_sup", dlg).value = ""; $("[name=main_supplier]", dlg).value = ""; });
+      dlg.addEventListener("keydown", (e) => { if (e.key === "F5") { e.preventDefault(); pickSup(); } });
+      $("#pe_pic", dlg).addEventListener("click", async () => {
+        const f = (await pickFiles())[0];
+        if (!f) return;
+        picFile = f;
+        $("#pe_picname", dlg).value = f.name;
+        $("#pe_picbox", dlg).innerHTML = `<img src="${URL.createObjectURL(f)}" alt="">`;
+      });
+      $("#pe_alert", dlg).addEventListener("change", (e) => { $("#pe_aq", dlg).disabled = $("#pe_mq", dlg).disabled = !e.target.checked; });
+      $("#pe_ml", dlg).addEventListener("change", (e) => {
+        const v = $("[name=comment]", dlg).value;
+        $("#pe_cm", dlg).innerHTML = e.target.checked ? `<textarea name="comment" rows="3"></textarea>` : `<input name="comment">`;
+        $("[name=comment]", dlg).value = e.target.checked ? v : v.replace(/\s*\n\s*/g, " ");
+      });
+      $("#pe_auto", dlg)?.addEventListener("change", (e) => { const c = $("[name=code]", dlg); c.disabled = e.target.checked; if (e.target.checked) c.value = String(pid); });
+      // profit % above each price, from the last buy price with VAT (edit only)
+      fs.addEventListener("input", (e) => {
+        const f = dlg.querySelector(`[data-pf="${e.target.name}"]`);
+        if (f) f.textContent = profit(e.target.value);
+      });
+      fs.querySelectorAll(".pe-n").forEach((i) => i.addEventListener("focus", () => i.select()));
+    },
     async onSubmit(dlg) {
-      const data = formData(dlg.querySelector("fieldset"));
+      const fs = dlg.querySelector("fieldset");
+      const data = formData(fs);
+      delete data[""];
+      if ($("#pe_notuse", dlg)) data.active = !$("#pe_notuse", dlg).checked;
+      if ($("#pe_auto", dlg)?.checked) { data.auto_code = true; data.code = ""; }
       const rec = isNew ? await col("products").create(data) : await col("products").update(p.id, data);
       addUnitName(data.unit);
+      if (picFile) await uploadImage(rec.id, picFile).catch((e) => toast("บันทึกสินค้าแล้ว แต่บันทึกรูปไม่ได้: " + e.message, "err"));
+      // Alert for the branch worked in
+      if (br) {
+        const on = $("#pe_alert", dlg).checked;
+        const a = { alert_qty: Number($("#pe_aq", dlg).value) || 0, must_have_qty: Number($("#pe_mq", dlg).value) || 0 };
+        if (on && alert) await col("product_alerts").update(alert.id, { ...a, cancelled: false });
+        else if (on) await col("product_alerts").create({ ...a, product: rec.id, branch: br.id, cancelled: false });
+        else if (alertOn) await col("product_alerts").update(alert.id, { cancelled: true });
+      }
       toast("บันทึกสินค้าแล้ว");
       return rec;
     },
   });
+  return ok;
 }

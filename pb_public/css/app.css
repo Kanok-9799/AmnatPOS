@@ -859,3 +859,60 @@ dialog.smmdlg { width: min(1580px, 96vw); height: min(870px, 92vh); max-height: 
 .smm-g, .smm-i { grid-template-columns: 100%; min-width: 0; overflow: hidden; }
 .smm-i { grid-template-rows: 84px 1fr; min-height: 132px; }
 .smm-t { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+
+/* Product Add / Edit like SabuySoft (pe = product edit) */
+dialog.pedlg { width: min(1260px, 98vw); background: #e0ffff; padding: 0; }
+.pedlg form > h3 { background: #fdecec; margin: 0; padding: 6px 12px; font-weight: 400; font-size: 15px; }
+.pedlg .dlg-body { margin: 0; padding: 6px 12px 0; }
+.pedlg .dlg-btns { padding: 6px 12px 10px; }
+.pe { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 14px; }
+.pe input, .pe select { padding: 2px 6px; font-size: 14px; }
+.pe .pe-r { text-align: right; margin: 0; white-space: nowrap; align-self: center; }
+.pe .req { color: #e53935; }
+.pe-top { display: grid; grid-template-columns: minmax(0,1fr) 260px; gap: 10px; }
+.pe-l { display: grid; grid-template-columns: 230px minmax(0,1fr) minmax(0,1fr); gap: 4px 10px; align-items: center; }
+.pe-w3 { grid-column: span 2; }
+.pe-w2 { width: 100%; }
+.pe-picbtn { background: #f4a460; border: 1px solid #c77; padding: 3px 8px; }
+.pe-sup { display: flex; gap: 4px; min-width: 0; } .pe-sup input { flex: 1; min-width: 0; cursor: pointer; background: #fff; }
+.pe-f5 { background: #90ee90; border: 1px solid #5a5; font-size: 12px; padding: 2px 6px; white-space: nowrap; }
+.pe-unit { display: flex; gap: 6px; align-items: center; grid-column: span 1; } .pe-unit input { width: 140px; color: #e53935; }
+.pe-hint, .pe-al i { color: #1b2fb3; font-size: 12px; font-style: normal; white-space: nowrap; }
+.pe-hot { justify-self: end; }
+.pe-id { display: grid; grid-template-rows: auto 1fr; gap: 6px; }
+.pe-id > div:first-child { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.pe-pid { display: inline-block; min-width: 130px; text-align: right; background: #fff; border: 1px solid #aaa; padding: 2px 8px; color: var(--green); font-size: 20px; }
+.pe-picbox { border: 1px solid #999; background: #fff; display: flex; align-items: center; justify-content: center; min-height: 200px; }
+.pe-picbox img { max-width: 100%; max-height: 220px; }
+.pe-price { display: grid; grid-template-columns: 120px 130px repeat(6, minmax(0,1fr)); gap: 2px 8px; background: #ffe4c4; border: 1px solid #c9a; padding: 6px 10px; align-items: end; }
+.pe-cost { grid-row: span 2; display: grid; gap: 2px; font-size: 12px; } .pe-cost output { background: #d8bfd8; border: 1px solid #999; text-align: right; padding: 2px 6px; font-size: 14px; }
+.pe-plab { text-align: right; font-size: 13px; align-self: center; }
+.pe-ph { display: grid; text-align: center; font-size: 12px; } .pe-pf { color: #1b2fb3; font-size: 13px; }
+.pe-n { width: 100%; text-align: right; color: #e53935; }
+.pe-n.g { color: var(--green); }
+.pe-v1 { display: block; text-align: right; background: #f2f2f2; border: 1px solid #bbb; padding: 2px 6px; font-size: 13px; }
+.pe-more { display: grid; grid-template-columns: 230px repeat(5, minmax(0,1fr)) 240px; gap: 4px 8px; align-items: center; }
+.pe-more .pe-n { width: 100%; }
+.pe-pc { display: flex; gap: 4px; align-items: center; }
+.pe-al { display: flex; gap: 4px; align-items: center; } .pe-al .pe-n { width: 90px; }
+.pe-gw { grid-column: span 1; }
+.pe-loc { display: grid; grid-template-columns: 230px minmax(0,1fr); gap: 4px 10px; align-items: center; margin-top: 10px; }
+.pe-loc .pe-locin { width: 60%; }
+.pe-mlc { display: flex; justify-content: space-between; gap: 10px; }
+.pe-loc #pe_cm input, .pe-loc #pe_cm textarea { width: 100%; }
+.pe-st { display: grid; grid-template-columns: 230px 1fr; gap: 10px; align-items: center; margin-top: 8px; }
+.pe-btns button.pe-ok { background: #ffff33; color: #000; border: 1px solid #b3a900; min-width: 140px; font-weight: 700; }
+.pe-btns button.pe-close { background: #f44336; color: #fff; border: 1px solid #b71c1c; min-width: 130px; }
+.pedlg .dlg-body { overflow-x: hidden; }
+.pe .pe-r { font-size: 13px; }
+.pe-cost label { white-space: nowrap; }
+.pe-more .pe-r { white-space: normal; line-height: 1.15; }
+.pe-al .pe-n { width: 90px !important; flex: none; }
+.pe-pc .pe-n { flex: 1; min-width: 0; }
+/* Product list colours like SabuySoft: Stock green, empty prices pink, volume columns yellow */
+.prod.ss #pgrid td.stk { background: #90ee90; }
+.prod.ss #pgrid td.pr.z { background: #ffb6c1; color: #e9a0ac; }
+.prod.ss #pgrid td.zc { color: #ccc; }
+.prod.ss #pgrid td.vol { background: #ffffc0; }
+.prod.ss #pgrid tr.sel td { background: #c8d4e6; color: inherit; }
+.prod.ss .uname { color: #1b2fb3; font-weight: 400; font-size: 17px; margin-left: 40px; }
