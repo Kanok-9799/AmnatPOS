@@ -2,6 +2,7 @@ import "./busy.js"; // the "กำลังประมวลผล" sign for an
 import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finishGoogleLogin } from "./api.js";
 import { $, $$, esc, toast, dialog } from "./ui.js";
 import { branches, homeBranch, workBranch, setWorkBranch, switchableBranches } from "./branch.js";
+import { openSmartMenu } from "./smartmenu.js";
 
 // Full screen at once when the web opens (owner's request). Browsers allow full screen only after a click or a key
 // press, so the first click or key on the page turns it on. Leaving it with the ⛶ button keeps the window next time
@@ -45,7 +46,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 const S = (t, phase = 2, extra = {}) => ({ t, soon: phase, ...extra });
 const MENU = [
   { t: "File (ไฟล์)", items: [
-    S("Smart Menu (เมนูแบบใช้งานง่าย)", 3, { k: "F12" }),
+    { t: "Smart Menu (เมนูแบบใช้งานง่าย)", act: "smart", k: "F12" },
     "-",
     { t: "LOG OFF", act: "logout" },
     { t: "เปลี่ยนสาขา", act: "branch", x: true, br: true },
@@ -262,7 +263,7 @@ function menuItems(items, mgr) {
         const inner = menuItems(i.sub, mgr);
         return `<div class="sub"><a ${!inner && menuHref(i) ? `href="${menuHref(i)}"` : ""}>${esc(i.t)}<b class="arr">▸</b></a>${inner ? `<div class="dd2">${inner}</div>` : ""}</div>`;
       }
-      if (i.act) return `<a href="#" data-act="${i.act}" class="${i.x ? "x" : ""}">${esc(i.t)}</a>`;
+      if (i.act) return `<a href="#" data-act="${i.act}" class="${i.x ? "x" : ""}">${esc(i.t)}${i.k ? `<kbd>${i.k}</kbd>` : ""}</a>`;
       return `<a href="${menuHref(i)}" class="${i.x ? "x" : ""}">${esc(i.t)}${i.k ? `<kbd>${i.k}</kbd>` : ""}</a>`;
     })
     .join("");
@@ -341,10 +342,7 @@ async function buildMenu() {
     a.addEventListener("click", (e) => {
       e.preventDefault();
       const act = a.dataset.act;
-      if (act === "logout") logout();
-      if (act === "branch") pickBranch();
-      if (act === "current") return;
-      if (act === "about") toast("AmnatPOS ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด");
+      runAct(act);
     })
   );
   $$("#menu .sub > a:not([href])").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
@@ -353,6 +351,39 @@ async function buildMenu() {
   $("#who").textContent = `(Welcome ${auth.user?.name || auth.user?.email}${role ? " · " + role : ""})`;
   whoBase = "";
   paintBranch();
+}
+function runAct(act) {
+  if (act === "logout") logout();
+  if (act === "branch") pickBranch();
+  if (act === "smart") smartMenu();
+  if (act === "about") toast("AmnatPOS ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด");
+}
+// File > Smart Menu (F12): the same menu as big buttons, group by group, like SabuySoft's Smart Menu window
+function smartGroups() {
+  const mgr = auth.isManager;
+  const ok = (i) => (!i.m || mgr) && (!i.p || auth.can(i.p)) && (!i.br || canSwitch);
+  const flat = (items) =>
+    items.flatMap((i) => {
+      if (i === "-" || !ok(i) || i.act === "smart" || i.act === "current") return [];
+      if (i.sub) {
+        const inner = flat(i.sub);
+        return inner.length ? inner : menuHref(i) ? [{ t: i.t, href: menuHref(i) }] : [];
+      }
+      return [{ t: i.t, href: menuHref(i), act: i.act, off: i.off, x: i.x }];
+    });
+  return MENU.filter((g) => g.t !== "Windows" && (!g.m || mgr) && (!g.p || auth.can(g.p)))
+    .map((g) => ({ key: g.t.split(" ")[0], t: g.t, items: flat(g.items) }))
+    .filter((g) => g.items.length);
+}
+async function smartMenu() {
+  if (!auth.token || $("#top").hidden) return;
+  const w = await workBranch().catch(() => null);
+  openSmartMenu({
+    groups: smartGroups(),
+    branchLine: w ? `${w.code ? "สาขาที่ " + w.code + " " : ""}( ${w.name} )` : "",
+    welcome: `ยินดีต้อนรับ ${auth.user?.name || auth.user?.username || ""}`,
+    onAct: runAct,
+  });
 }
 // title line ends with the branch being worked in (File > เปลี่ยนสาขา)
 let whoBase = "";
@@ -620,6 +651,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "F2") {
     e.preventDefault();
     location.hash = "#/sell";
+  }
+  if (e.key === "F12" && !document.querySelector("dialog.smmdlg")) {
+    e.preventDefault();
+    smartMenu();
   }
 });
 

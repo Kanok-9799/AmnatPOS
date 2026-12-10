@@ -831,3 +831,31 @@ dialog.selsdlg { width: min(1300px, 98vw); background: #9fd4d4; }
 .selp .pickpg { margin-top: 0; }
 .selpdlg .dlg-btns { justify-content: flex-start; }
 .selpdlg .dlg-btns button.p { background: #ffff66; color: #222; border: 1px solid #c8c800; }
+
+/* File > Smart Menu (F12), like SabuySoft's Smart Menu window */
+dialog.smmdlg { width: min(1580px, 96vw); height: min(870px, 92vh); max-height: none; padding: 0; border: 1px solid #999; border-radius: 6px; background: #fff; }
+.smm { display: grid; grid-template-rows: auto auto auto 1fr; height: 100%; }
+.smm-title { display: flex; align-items: center; padding: 6px 10px; background: #fdecec; font-size: 14px; }
+.smm-title span { flex: 1; }
+.smm-x { background: transparent; border: 0; font-size: 18px; cursor: pointer; padding: 0 6px; }
+.smm-head { display: flex; align-items: center; gap: 20px; padding: 4px 16px 0; }
+.smm-head img { height: 64px; }
+.smm-hi { flex: 1; text-align: center; font-size: 22px; line-height: 1.5; }
+.smm-br { color: var(--green); font-weight: 700; }
+.smm-wel { color: #1b2fb3; }
+.smm-sp { width: 160px; }
+.smm-groups { display: flex; justify-content: center; gap: 14px; padding: 8px 16px 12px; border-bottom: 4px solid #1010e0; flex-wrap: wrap; }
+.smm-g, .smm-i { display: grid; grid-template-rows: 84px auto; width: 150px; padding: 0; border: 1px solid #ddd; background: #fffbd0; cursor: pointer; border-radius: 3px; font: inherit; color: #000; }
+.smm-g .smm-ic, .smm-i .smm-ic { position: relative; display: flex; align-items: center; justify-content: center; background: #fff; border-bottom: 1px solid #e3e3e3; font-size: 52px; }
+.smm-g .smm-ic b { position: absolute; right: 8px; bottom: 2px; color: #e53935; font-size: 14px; }
+.smm-g .smm-t { padding: 8px 4px 12px; font-size: 16px; }
+.smm-g.on { outline: 2px solid #4a90e2; }
+.smm-g:hover, .smm-i:hover { border-color: #4a90e2; }
+.smm-items { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 14px; padding: 16px 64px; overflow: auto; }
+.smm-i .smm-t { padding: 6px 4px 10px; font-size: 13px; line-height: 1.35; }
+.smm-i .smm-q { position: absolute; left: 10px; bottom: 6px; font-size: 26px; font-style: normal; }
+.smm-i.off { opacity: .45; cursor: default; }
+.smm-i.x .smm-t { color: var(--blue); }
+.smm-g, .smm-i { grid-template-columns: 100%; min-width: 0; overflow: hidden; }
+.smm-i { grid-template-rows: 84px 1fr; min-height: 132px; }
+.smm-t { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
