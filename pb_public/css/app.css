@@ -955,3 +955,11 @@ dialog.cfdlg.sup { width: min(900px, 96vw); }
 .cfdlg .dlg-btns button.pe-close { background: #f44336; color: #fff; border: 1px solid #b71c1c; min-width: 130px; }
 .cf label.r { display: block; }
 .cf label.r input[type="checkbox"] { display: inline-block; width: auto; margin: 0 0 0 6px; vertical-align: middle; }
+/* Sell Detail 2 / 3 like SabuySoft; AmnatPOS-only rows in blue */
+.sell .head.d2, .sell .head.d3 { grid-template-columns: repeat(8, 1fr); background: #ffb6c1; }
+.sell .head .w4 { grid-column: span 4; } .sell .head .w6 { grid-column: span 6; }
+.sell .head .xrow { display: flex; gap: 6px; align-items: center; } .sell .head .xrow label { color: var(--blue); white-space: nowrap; margin: 0; } .sell .head .xrow input { flex: 1; min-width: 0; }
+.sell .head.d3 { grid-template-columns: repeat(3, minmax(0, 1fr)) 0.7fr; }
+.sell .head.d3 > div { grid-column: auto; }
+.sell .head.d3 > div:nth-child(4) { grid-column: 1; }
+.sell .head.d3 > .xrow { grid-column: 1 / 4; }

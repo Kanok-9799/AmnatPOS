@@ -62,6 +62,7 @@ export async function render(app) {
     };
     for (const k of ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_note"]) d[k] = rec[k] || "";
     d.ship_date = (rec.ship_date || "").slice(0, 10);
+    for (const k of ["term_payment", "incoterms", "ship_mode", "port_loading", "port_discharge", "origin_country", "delivery", "salesperson"]) d[k] = rec[k] || "";
     for (const it of items) {
       if (it.kind === "text") {
         d.lines.push({ kind: "text", name: it.name, unit: it.unit, qty: it.qty, price: it.price_before_disc, disc_pct: 0, vat: it.vat, note: it.note });
@@ -146,19 +147,22 @@ export async function render(app) {
         <div class="c-dn"><label>Doc No.</label><input id="refdoc" class="n pinkbox" disabled value="${fromQuote ? esc(fromQuote.doc_no) : editing?.from_quote ? "" : 0}"></div>
       </div>
       <div class="head pane d2" data-pane="2" hidden>
-        <div class="w2"><label>ชื่อลูกค้าบนบิล</label><input id="d2name"></div>
-        <div><label>เลขประจำตัวผู้เสียภาษี</label><input id="bill_tax_id" maxlength="20"></div>
-        <div><label>สาขา (สนญ./สาขาที่)</label><input id="bill_rd_branch" placeholder="สำนักงานใหญ่"></div>
-        <div><label>โทร</label><input id="bill_tel"></div>
-        <div class="w5"><label>ที่อยู่ (พิมพ์บนใบกำกับภาษี)</label><input id="bill_address"></div>
+        <div class="w2"><label>Delivery (การขนส่งในประเทศ)</label><select id="delivery"><option value="">- ไม่ระบุการขนส่ง -</option></select></div>
+        <div class="w3"><label>Shipping Address (สถานที่จัดส่ง)</label><select id="shipPick"><option value="">- จัดส่งที่เดียวกับที่อยู่ลูกค้าที่ใช้เปิดบิล -</option></select></div>
+        <div><label>ใบเสนอราคาเลขที่</label><input id="quoteno" class="n" disabled value="${fromQuote ? esc(fromQuote.doc_no) : 0}"></div>
+        <div class="w2"><label>Officer (พนักงานขาย)</label><select id="salesperson"><option value="${esc(auth.user?.id || "")}">${esc(auth.user?.name || "")}</option></select></div>
+        <div class="xrow w4" title="AmnatPOS (ไม่มีใน SabuySoft): รายละเอียดการส่งของ"><label>วันที่ส่ง</label><input id="ship_date" type="date"><label>ผู้ติดต่อ</label><input id="ship_contact"><label>โทร</label><input id="ship_tel"></div>
+        <div class="xrow w6" title="AmnatPOS (ไม่มีใน SabuySoft)"><label>สถานที่ส่ง</label><input id="ship_address"><label>หมายเหตุการส่ง</label><input id="ship_note" placeholder="ทะเบียนรถ/คนขับ"></div>
       </div>
       <div class="head pane d3" data-pane="3" hidden>
-        <div class="w2"><label>ที่อยู่ส่งของที่บันทึกไว้</label><select id="shipPick"><option value="">— เลือกจากที่อยู่ลูกค้า —</option></select></div>
-        <div><label>วันที่ส่ง</label><input id="ship_date" type="date"></div>
-        <div><label>ผู้ติดต่อ</label><input id="ship_contact"></div>
-        <div><label>โทร</label><input id="ship_tel"></div>
-        <div class="w3"><label>สถานที่ส่ง</label><input id="ship_address"></div>
-        <div class="w2"><label>หมายเหตุการส่ง (ทะเบียนรถ/คนขับ)</label><input id="ship_note"></div>
+        <div class="w2"><label>Term Of Payment (เงื่อนไขการชำระเงิน)</label><input id="term_payment"></div>
+        <div class="w2"><label>Incoterms (เงื่อนไขการขนส่ง)</label><input id="incoterms"></div>
+        <div class="w2"><label>Mode of Shipment (วิธีการขนส่ง)</label><input id="ship_mode"></div>
+        <div class="w2"><label>Port of Loading (เมืองท่าต้นทางที่ส่งออก)</label><input id="port_loading"></div>
+        <div class="w2"><label>Port of Discharge (เมืองท่าปลายทาง)</label><input id="port_discharge"></div>
+        <div class="w2"><label>Country Of Origin (แหล่งกำเนิดสินค้า)</label><input id="origin_country"></div>
+        <div class="xrow w6" title="AmnatPOS (ไม่มีใน SabuySoft): ข้อมูลที่พิมพ์บนใบกำกับภาษี"><label>ชื่อลูกค้าบนบิล</label><input id="d2name"><label>เลขผู้เสียภาษี</label><input id="bill_tax_id" maxlength="20"><label>สาขา</label><input id="bill_rd_branch" placeholder="สำนักงานใหญ่"><label>โทร</label><input id="bill_tel"></div>
+        <div class="xrow w6" title="AmnatPOS (ไม่มีใน SabuySoft)"><label>ที่อยู่บนใบกำกับภาษี</label><input id="bill_address"></div>
       </div>
     </div>
     <div class="scan">
@@ -401,15 +405,20 @@ export async function render(app) {
     repriceAll();
   }
   // Detail 2 / Detail 3 fields <-> state
-  const DETAIL = ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_date", "ship_note"];
+  const DETAIL = ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_date", "ship_note", "term_payment", "incoterms", "ship_mode", "port_loading", "port_discharge", "origin_country"];
   function paintDetails() {
     for (const k of DETAIL) $("#" + k).value = s[k] || "";
     $("#d2name").value = s.customer_name;
+    // Delivery: the customer's own delivery (Data > Customer) is offered and chosen by default
+    const dv = s.delivery ?? s.customer?.delivery ?? "";
+    const opts = [...new Set([s.customer?.delivery, dv].filter(Boolean))];
+    $("#delivery").innerHTML = `<option value="">- ไม่ระบุการขนส่ง -</option>` + opts.map((o) => `<option ${o === dv ? "selected" : ""}>${esc(o)}</option>`).join("");
+    if (s.salesperson && $("#salesperson").querySelector(`option[value="${s.salesperson}"]`)) $("#salesperson").value = s.salesperson;
   }
   let shipAddrs = [];
   async function loadShipAddrs() {
     shipAddrs = s.customer ? await col("customer_addresses").all({ filter: `customer = ${q(s.customer.id)} && active = true`, sort: "-use_default,legacy_id" }).catch(() => []) : [];
-    $("#shipPick").innerHTML = `<option value="">${shipAddrs.length ? "— เลือกจากที่อยู่ลูกค้า —" : "— ลูกค้านี้ไม่มีที่อยู่ส่งของที่บันทึกไว้ —"}</option>` + shipAddrs.map((a, i) => `<option value="${i}">${esc(a.label || a.address)}</option>`).join("");
+    $("#shipPick").innerHTML = `<option value="">- จัดส่งที่เดียวกับที่อยู่ลูกค้าที่ใช้เปิดบิล -</option>` + shipAddrs.map((a, i) => `<option value="${i}">${esc(a.label || a.address)}</option>`).join("");
   }
   // [F4] Barcode ลูกค้า: scan or type the customer's barcode / code
   async function customerByCode() {
@@ -508,6 +517,8 @@ export async function render(app) {
       discount_cash: s.discount_cash,
       charge_pct: s.charge_pct,
       ...Object.fromEntries(DETAIL.map((k) => [k, s[k] || ""])),
+      delivery: s.delivery ?? s.customer?.delivery ?? "",
+      salesperson: $("#salesperson").value || auth.user?.id,
       ship_date: s.ship_date ? new Date(s.ship_date + "T00:00:00").toISOString() : "",
       replaces: editing?.id,
       doc_no: $("#autono").checked ? "" : $("#docno").value.trim(),
@@ -712,9 +723,16 @@ export async function render(app) {
     });
   }
   for (const k of DETAIL) $("#" + k).addEventListener("change", (e) => { s[k] = e.target.value.trim(); saveDraft(); });
+  $("#delivery").addEventListener("change", (e) => { s.delivery = e.target.value; saveDraft(); });
+  $("#salesperson").addEventListener("change", (e) => { s.salesperson = e.target.value; saveDraft(); });
+  // Officer (พนักงานขาย): staff of the shop, the person logged in by default
+  col("users").all({ filter: "active = true", sort: "name", fields: "id,name" }).then((list) => {
+    const me = auth.user?.id;
+    $("#salesperson").innerHTML = list.map((u) => `<option value="${esc(u.id)}" ${u.id === (s.salesperson || me) ? "selected" : ""}>${esc(u.name)}</option>`).join("") || `<option value="${esc(me)}">${esc(auth.user?.name || "")}</option>`;
+  }).catch(() => {});
   $("#shipPick").addEventListener("change", (e) => {
     const a = shipAddrs[+e.target.value];
-    if (!a) return;
+    if (!a) { s.ship_address = ""; s.ship_contact = ""; s.ship_tel = ""; paintDetails(); saveDraft(); return; }
     s.ship_address = a.address || ""; s.ship_contact = a.contact || ""; s.ship_tel = a.tel || "";
     paintDetails();
     saveDraft();
