@@ -467,7 +467,11 @@ routerAdd(
     const open = $app.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "", 1, 0, { u: e.auth.id });
     if (open.length) throw new BadRequestError("มีกะที่เปิดอยู่แล้ว");
     const s = new Record($app.findCollectionByNameOrId("shifts"));
-    s.load({ branch: e.auth.getString("branch"), user: e.auth.id, terminal: String(body.terminal || ""), opened_at: new Date().toISOString(), opening_cash: pos.num(body.opening_cash), status: "open" });
+    const branch = pos.resolveBranch($app, e.auth, body.branch);
+    // เงินทอนเริ่มต้นที่ควรมี: what the last closed shift of this branch left in the drawer (SabuySoft)
+    const last = $app.findRecordsByFilter("shifts", "branch = {:b} && status = 'closed'", "-closed_at", 1, 0, { b: branch });
+    const expectedOpen = last.length ? last[0].getFloat("remain_cash") : 0;
+    s.load({ branch, user: e.auth.id, terminal: String(body.terminal || ""), opened_at: new Date().toISOString(), opening_cash: pos.num(body.opening_cash), expected_open: expectedOpen, status: "open" });
     $app.save(s);
     return e.json(200, { id: s.id });
   },
@@ -510,10 +514,16 @@ routerAdd(
     const cashIn = sum("amount", "cash_moves WHERE shift = {:s} AND type = 'in'");
     const cashOut = sum("amount", "cash_moves WHERE shift = {:s} AND type = 'out'");
     const expected = pos.r2(s.getFloat("opening_cash") + cashSales + cashIn - cashOut);
-    const counted = pos.num(body.counted_cash);
-    s.load({ closed_at: new Date().toISOString(), cash_sales: pos.r2(cashSales), cash_in: cashIn, cash_out: cashOut, expected_cash: expected, counted_cash: counted, difference: pos.r2(counted - expected), status: "closed", comment: String(body.comment || "") });
+    // SabuySoft: ยอดส่งเงิน (handed to the owner) + เงินคงเหลือในลิ้นชัก (left for the next shift) = what was counted
+    const send = pos.num(body.send_cash);
+    const remain = body.remain_cash !== undefined ? pos.num(body.remain_cash) : pos.num(body.counted_cash) - send;
+    const counted = pos.r2(send + remain);
+    const by = (m) => sum("total", "sales WHERE shift = {:s} AND status = 'active' AND pay_method = '" + m + "'");
+    s.load({ closed_at: new Date().toISOString(), cash_sales: pos.r2(cashSales), cash_in: cashIn, cash_out: cashOut, expected_cash: expected, counted_cash: counted, send_cash: send, remain_cash: pos.r2(remain),
+      sales_total: pos.r2(sum("total", "sales WHERE shift = {:s} AND status = 'active'")), card_total: pos.r2(by("card")), transfer_total: pos.r2(by("transfer")), cheque_total: pos.r2(by("cheque")), credit_total: pos.r2(by("credit")),
+      difference: pos.r2(counted - expected), status: "closed", closed_by: e.auth.id, comment: String(body.comment || "") });
     $app.save(s);
-    return e.json(200, { expected_cash: expected, counted_cash: counted, difference: s.getFloat("difference"), cash_sales: pos.r2(cashSales) });
+    return e.json(200, { expected_cash: expected, counted_cash: counted, send_cash: send, remain_cash: pos.r2(remain), difference: s.getFloat("difference"), cash_sales: pos.r2(cashSales) });
   },
   $apis.requireAuth("users")
 );

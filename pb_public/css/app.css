@@ -1028,3 +1028,23 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .trwin .pinkbtn { background: #ffd6e0; border: 1px solid #d99; padding: 5px 18px; }
 .bview #grid tr.wait td { background: #fff7a8; }
 .trwin .vcap { display: flex; justify-content: space-between; font-size: 13px; }
+
+/* Open / Close Working Time like SabuySoft */
+.wtwin { max-width: 640px; background: #f0f0f0; border: 1px solid #bbb; padding: 0 12px 10px; margin: 8px; }
+.wtwin .wttitle { margin: 0 -12px 6px; padding: 5px 10px; background: #fff; border-bottom: 1px solid #ddd; font-size: 13px; }
+.wtwin .wthead { text-align: center; font-size: 26px; font-weight: 700; text-decoration: underline; margin: 6px 0 10px; }
+.wtwin .wthead.open { color: #1a3fd0; }
+.wtwin .wthead.close { color: #e01010; }
+.wtwin .vcap { display: flex; justify-content: space-between; font-size: 12px; }
+.wtwin .wtgrid { background: #fff; border: 1px solid #aaa; min-height: 140px; }
+.wtwin .wtgrid input { width: 140px; text-align: right; }
+.wtwin .wtsum { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 8px; font-size: 18px; }
+.wtwin .wtsum output { width: 220px; background: #eee; border: 1px solid #ccc; text-align: right; padding: 4px 8px; font-size: 24px; }
+.wtwin .wtsum output.red { color: #e01010; }
+.wtwin .wtbtns { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.wtwin .wtbtns .sp { flex: 1; }
+.wtwin .okbtn { background: #fff; border: 1px solid #999; padding: 5px 22px; }
+.wtwin .cxbtn { background: #fff; border: 1px solid #999; padding: 5px 18px; }
+.wtwin .pinkbtn { background: #ffd6e0; border: 1px solid #d99; padding: 5px 14px; }
+.bview #grid td.wneg { background: #ffb366; }
+.bview #grid td.wpos { background: #9fd8ff; }
