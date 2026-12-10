@@ -799,3 +799,4 @@ dialog.alwin { width: 98vw; max-width: none; height: 96vh; max-height: none; pad
 .odot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: middle; border: 1px solid rgba(0,0,0,.25); }
 .odot.on { background: #1fbf3a; box-shadow: 0 0 4px #1fbf3a; } .odot.wait { background: #ffc400; box-shadow: 0 0 4px #ffc400; } .odot.off { background: #b8b8b8; }
 .olegend { font-size: 12px; margin-left: 10px; font-weight: 400; } .olegend .odot { margin-left: 6px; }
+th.csort { cursor: pointer; user-select: none; } th.csort:hover { background: #dde8f6; }

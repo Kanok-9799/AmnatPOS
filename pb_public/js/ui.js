@@ -195,3 +195,42 @@ export function pager(page, totalPages, onGo) {
 export const VAT_TYPES = [["include", "รวมใน"], ["exclude", "แยกนอก"], ["none", "ไม่คิดภาษี"]];
 export const PAY_METHODS = [["cash", "เงินสด"], ["transfer", "โอน"], ["credit", "เงินเชื่อ"], ["cheque", "เช็ค"], ["card", "บัตร"]];
 export const label = (pairs, v) => (pairs.find((p) => p[0] === v) || [v, v])[1];
+
+/**
+ * Every list table sorts by a click on its column head (น้อยไปมาก, click again มากไปน้อย), with ▲/▼ on that column.
+ * Lists paged on the server (sortableHeads, marked data-ssort) and pagedTable sort all rows themselves; this
+ * catches every other table: it sorts the rows shown, as text, number or Thai date d/m/yyyy.
+ * Tables being keyed in (inputs in the rows) and grouped lists (tr.grp) are left as they are.
+ */
+const sortKey = (v, num) => {
+  if (num) return Number(v.replace(/[,฿%\s]/g, "")) || 0;
+  const d = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(.*)$/.exec(v);
+  return d ? `${d[3].padStart(4, "0")}${d[2].padStart(2, "0")}${d[1].padStart(2, "0")}${d[4]}` : v;
+};
+function canSort(th) {
+  if (!th || th.classList.contains("sortable") || th.onclick || th.closest("[data-ssort]") || th.closest("table.kv")) return null;
+  const table = th.closest("table");
+  const tb = table?.tBodies[0];
+  if (!tb || tb.rows.length < 2 || tb.querySelector("input,select,textarea,tr.grp,td[colspan]")) return null;
+  return { table, tb };
+}
+document.addEventListener("mouseover", (e) => {
+  const th = e.target.closest?.("thead th");
+  if (th && !th.classList.contains("csort") && canSort(th)) { th.classList.add("csort"); th.title = th.title || "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย"; }
+});
+document.addEventListener("click", (e) => {
+  const th = e.target.closest?.("thead th");
+  const t = canSort(th);
+  if (!t) return;
+  const i = [...th.parentElement.children].indexOf(th);
+  const desc = th.classList.contains("asc");
+  th.parentElement.querySelectorAll("th").forEach((x) => x.classList.remove("asc", "desc"));
+  th.classList.add(desc ? "desc" : "asc");
+  const rows = [...t.tb.rows];
+  const text = (r) => (r.cells[i]?.textContent || "").trim();
+  const num = th.classList.contains("n") || rows.every((r) => !text(r) || /^-?[\d,]+(\.\d+)?%?$/.test(text(r)));
+  rows
+    .map((r) => [sortKey(text(r), num), r])
+    .sort((a, b) => { const c = num ? a[0] - b[0] : String(a[0]).localeCompare(String(b[0]), "th", { numeric: true }); return desc ? -c : c; })
+    .forEach(([, r]) => t.tb.appendChild(r));
+});

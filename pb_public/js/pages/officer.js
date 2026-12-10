@@ -4,7 +4,7 @@
 import { api, auth, col, q } from "../api.js";
 import { $, $$, esc, fm, thDate, dialog, toast, confirmBox } from "../ui.js";
 import { branches } from "../branch.js";
-import { pagerHtml, makePager } from "../paging.js";
+import { pagerHtml, makePager, sortableHeads } from "../paging.js";
 
 // status light: green = in use, yellow = waiting for approval, grey = not used any more
 const dot = (k) => `<i class="odot ${k}"></i>`;
@@ -63,6 +63,10 @@ export async function render(app) {
   let sel = -1;
   let page = 1;
   let pages = 1;
+  // a click on a column head sorts the whole list on the server (all pages)
+  const SORTF = ["pending", "legacy_no", "code", "barcode", "sex", "name", "position", "people_id", "salary", "tel", "mobile", "address", "picture", "active", "username", "email", "role", null, "created"];
+  let sortBy = "";
+  const sorter = sortableHeads($("#grid"), () => SORTF, (s2) => { sortBy = s2; search(); });
   const cur = () => items[sel] || null;
   const pg = makePager("opager", (p) => { page = p; return search(false); }, $("#grid"));
 
@@ -84,6 +88,7 @@ export async function render(app) {
         (u, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${u.active && !u.pending ? "" : "void"}"><td class="c">${light(u)}</td><td class="n">${u.legacy_no || ""}</td><td>${esc(u.code || "")}</td><td>${esc(u.barcode || "")}</td><td class="c">${esc(SEX[u.sex] || "")}</td><td class="nm">${esc(u.name || "")}</td><td>${esc(u.position || "")}</td><td>${esc(u.people_id || "")}</td><td class="n">${fm(u.salary || 0)}</td><td>${esc(u.tel || "")}</td><td>${esc(u.mobile || "")}</td><td class="addr">${esc(u.address || "")}</td><td>${esc(u.picture || "")}</td><td>${u.pending ? '<span class="tag void">รออนุมัติ</span>' : u.active ? "" : "ยกเลิก"}</td><td>${esc(u.username || "")}${u.must_change_pw ? ' <span class="tag">ยังไม่ได้ตั้งรหัสเอง</span>' : ""}</td><td>${esc(u.email || "")}</td><td>${esc(roleName(u.role))}</td><td>${esc(u.created_by_name || "")}</td><td>${thDate(u.created, false)}</td></tr>`
       )
       .join("")}</tbody></table>`;
+    sorter.mark();
     paintBranches();
   };
   const search = async (reset = true) => {
@@ -94,7 +99,7 @@ export async function render(app) {
     if (st === "1") parts.push("active = true && pending != true");
     if (st === "0") parts.push("active = false && pending != true");
     if (st === "p") parts.push("pending = true");
-    const r = await col("users").list({ filter: parts.join(" && "), sort: "-pending,legacy_no,code,name", page, perPage: PER });
+    const r = await col("users").list({ filter: parts.join(" && "), sort: sortBy || "-pending,legacy_no,code,name", page, perPage: PER });
     const keep = cur()?.id; // stay on the same officer after a save
     items = r.items;
     pages = r.totalPages || 1;
@@ -314,12 +319,13 @@ async function passwordDialog(u) {
       const g = (n) => $(`[name="${n}"]`, dlg);
       const d = { username: g("username").value.trim(), email: g("email").value.trim(), must_change_pw: g("must_change_pw").checked };
       if (!d.username && !d.email) { toast("ใส่ชื่อผู้ใช้หรืออีเมลอย่างน้อยหนึ่งอย่าง", "err"); return false; }
-      if (g("password").value) {
-        if (g("password").value !== g("passwordConfirm").value) { toast("รหัสผ่านใหม่ไม่ตรงกัน", "err"); return false; }
-        Object.assign(d, { password: g("password").value, passwordConfirm: g("passwordConfirm").value });
-      }
+      const pw = g("password").value;
+      if (pw && pw !== g("passwordConfirm").value) { toast("รหัสผ่านใหม่ไม่ตรงกัน", "err"); return false; }
+      if (pw && u.id === auth.user.id) { toast("เปลี่ยนรหัสผ่านของตัวเองที่เมนู File > เปลี่ยนรหัสผ่าน", "err"); return false; }
       if (d.email) d.emailVisibility = true;
       await col("users").update(u.id, d);
+      // a new password goes through the server (no old password needed when an admin sets it)
+      if (pw) await api(`/pos/officers/${u.id}/password`, { method: "POST", body: { password: pw, passwordConfirm: pw, must_change_pw: d.must_change_pw } });
       toast("บันทึกแล้ว");
       return true;
     },

@@ -122,6 +122,7 @@ export function wheelForPager(el, page, pages, go) {
  */
 export function sortableHeads(grid, fields, onSort) {
   const st = { f: "", desc: false };
+  grid.dataset.ssort = "1"; // the server sorts this list: ui.js leaves its heads alone
   grid.addEventListener("click", (e) => {
     const th = e.target.closest("thead th");
     if (!th) return;

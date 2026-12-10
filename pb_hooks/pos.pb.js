@@ -86,6 +86,32 @@ routerAdd(
   $apis.requireAuth("users")
 );
 
+// Data > Officer > Set User Name Password: an admin (or ManageUserNamePassword) sets another person's
+// password. PocketBase's record update asks for oldPassword unless the manage rule matches, so it goes here.
+routerAdd(
+  "POST",
+  "/api/pos/officers/{id}/password",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    const body = e.requestInfo().body || {};
+    const password = String(body.password || "");
+    const u = $app.findRecordById("users", e.request.pathValue("id"));
+    const isAdmin = e.auth.getString("role") === "admin";
+    if (u.id === e.auth.id) throw new BadRequestError("เปลี่ยนรหัสผ่านของตัวเองที่เมนู File > เปลี่ยนรหัสผ่าน");
+    if (!isAdmin) {
+      pos.need(e.auth, "ManageUserNamePassword", "ไม่มีสิทธิ์ตั้งรหัสผ่านพนักงาน");
+      if (u.getString("role") === "admin") throw new ForbiddenError("ตั้งรหัสผ่านผู้ดูแลระบบได้เฉพาะผู้ดูแลระบบ");
+    }
+    if (password.length < 4) throw new BadRequestError("รหัสผ่านอย่างน้อย 4 ตัว");
+    if (password !== String(body.passwordConfirm || "")) throw new BadRequestError("รหัสผ่านใหม่ไม่ตรงกัน");
+    u.setPassword(password);
+    u.set("must_change_pw", !!body.must_change_pw);
+    $app.save(u);
+    return e.json(200, { ok: true });
+  },
+  $apis.requireAuth("users")
+);
+
 // One-time, run by an admin from Data > Officer (owner's choice): staff imported from SabuySoft who still
 // have the random password (must_change_pw on, never set their own) get password = user name, as in the
 // old program. Admin accounts and anyone who already set a password are left alone.
