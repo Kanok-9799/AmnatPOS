@@ -13,6 +13,12 @@ export const paper = {
   get: () => localStorage.getItem(PAPER_KEY) || "80",
   set: (v) => localStorage.setItem(PAPER_KEY, v),
 };
+// File > Program Config: print each sale slip twice on this machine (SabuySoft "พิมพ์ใบขาย 2 ครั้ง")
+const TWICE_KEY = "amnatpos.print2";
+export const printTwice = {
+  get: () => localStorage.getItem(TWICE_KEY) === "1",
+  set: (v) => localStorage.setItem(TWICE_KEY, v ? "1" : "0"),
+};
 
 export async function doPrint(html) {
   const area = $("#print-area");
@@ -35,7 +41,9 @@ export async function printSale(saleId, kind = "receipt") {
   // each branch prints its own address and Revenue Department branch number when it has them
   const b = sale.expand?.branch || {};
   const s = Object.assign({}, s0, b.company_name ? { company_name: b.company_name } : {}, b.tax_id ? { company_tax_id: b.tax_id } : {}, b.address ? { company_address: b.address } : {}, b.rd_branch ? { company_rd_branch: b.rd_branch } : {}, b.tel ? { company_tel: b.tel } : {});
-  doPrint(kind === "invoice" ? invoiceHtml(sale, items, s) : receiptHtml(sale, items, s));
+  if (kind === "invoice") return doPrint(invoiceHtml(sale, items, s));
+  const r = receiptHtml(sale, items, s);
+  doPrint(printTwice.get() ? `${r}<div style="break-before:page"></div>${r}` : r);
 }
 
 function vatLabel(t) {

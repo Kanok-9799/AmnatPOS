@@ -1,7 +1,7 @@
 // Company / VAT / bill numbering, change password (staff: pages/officer.js)
 import { api, auth, col, login } from "../api.js";
 import { $, esc, thDate, table, dialog, toast, field, checkbox, select, formData, confirmBox, VAT_TYPES } from "../ui.js";
-import { getSettings } from "../print.js";
+import { getSettings, paper, printTwice } from "../print.js";
 
 const DOC_TYPES = [
   ["sale_abb", "ขาย: ใบกำกับภาษีอย่างย่อ", "ABB"],
@@ -108,15 +108,22 @@ export async function renderBackup(app) {
 
 // File > Update Program: admins update the program from GitHub here, no Terminal needed.
 export async function renderUpdate(app) {
-  app.innerHTML = `<h2>Update Program</h2><div class="card" style="max-width:640px"><p id="ust" class="mut">กำลังตรวจสอบเวอร์ชัน...</p>
-    <p><button id="ubtn" class="p big" disabled>อัปเดตเป็นเวอร์ชันล่าสุด</button></p>
-    <p class="mut">ระบบจะสำรองฐานข้อมูลก่อน (ถ้าข้อมูลเปลี่ยนจากไฟล์สำรองล่าสุด) แล้วดาวน์โหลดโปรแกรมใหม่ และเริ่มระบบใหม่เอง ข้อมูลไม่หาย ควรอัปเดตตอนไม่มีใครขายอยู่</p></div>
+  // laid out like SabuySoft's "SabuySoft Update" window: Latest Version / Current Version, a big green Update Now, Close
+  app.innerHTML = `<div class="card upwin" style="max-width:640px"><div class="uptitle">AmnatPOS Update</div>
+    <div class="upbar">การ Update จำเป็นต้องเชื่อมต่อระบบ Internet เท่านั้น</div>
+    <div class="upver"><span>Latest Version (เวอร์ชัน ล่าสุด)</span><output id="ulatest" class="ro"></output>
+      <span>Current Version (เวอร์ชัน ปัจจุบัน)</span><output id="ucur" class="ro"></output></div>
+    <p id="ust" class="mut">กำลังตรวจสอบเวอร์ชัน...</p>
+    <p class="upnow"><button id="ubtn" class="upbtn" disabled><u>U</u>pdate Now</button></p>
+    <p class="mut">ระบบจะสำรองฐานข้อมูลก่อน (ถ้าข้อมูลเปลี่ยนจากไฟล์สำรองล่าสุด) แล้วดาวน์โหลดโปรแกรมใหม่ และเริ่มระบบใหม่เอง ข้อมูลไม่หาย ควรอัปเดตตอนไม่มีใครขายอยู่</p>
+    <p class="upclose"><button type="button" id="uclose" class="cancelbtn">✖ Close</button></p></div>
     <div class="card" style="max-width:640px"><h3>สถานะ: กำลังปรับปรุงเว็บไซต์</h3>
     <p><label class="chk"><input type="checkbox" id="autoon" disabled> เปิด = เช็กเวอร์ชันใหม่ทุก 5 นาที และติดตั้งให้เอง</label></p>
     <p id="autost" class="mut"></p>
     <p class="mut">เปิดเฉพาะช่วงที่กำลังแก้ไขหน้าเว็บ ปิดแล้วระบบจะไม่เช็กเลย ถ้าลืมปิด ระบบปิดเองหลัง 12 ชั่วโมง</p></div>`;
   const st = $("#ust");
   const btn = $("#ubtn");
+  $("#uclose").addEventListener("click", () => (location.hash = "#/sell"));
   if (!auth.can("UpdateProgram")) {
     st.textContent = "ไม่มีสิทธิ์อัปเดตโปรแกรม (Access Level: Can Update Program)";
     return;
@@ -155,6 +162,8 @@ export async function renderUpdate(app) {
     }
   });
   const same = info.current === info.latest;
+  $("#ulatest").textContent = short(info.latest);
+  $("#ucur").textContent = short(info.current);
   st.innerHTML = `เวอร์ชันที่ใช้อยู่: <b>${esc(short(info.current))}</b> · ล่าสุด: <b>${esc(short(info.latest))}</b> (${esc(info.ref)})<br>${
     same ? '<span class="ok">ใช้เวอร์ชันล่าสุดอยู่แล้ว</span>' : '<span class="low">มีเวอร์ชันใหม่</span>'
   }`;
@@ -183,4 +192,24 @@ export async function renderUpdate(app) {
     toast("อัปเดตเรียบร้อย", "ok");
     location.reload();
   });
+}
+
+// ---------- File > Program Config (กำหนดค่าการใช้งานของโปรแกรม จะมีผลเฉพาะเครื่องนี้) ----------
+// Like SabuySoft's Program Config: numbered rows, a choice on the right, saved on this machine only.
+// SabuySoft's Off Line Mode, cash drawer port and customer display port belong to its Windows program and are not used in the web.
+export async function renderConfig(app) {
+  if (!auth.can("ProgramConfig")) return (app.innerHTML = "<p>ไม่มีสิทธิ์ (Access Level: Can Program Config)</p>");
+  const opt = (pairs, v) => pairs.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+  app.innerHTML = `<div class="card pcfg" style="max-width:760px"><div class="pctitle">Program Config (กำหนดค่าการใช้งานของโปรแกรม จะมีผลเฉพาะของเครื่องนี้)</div>
+    <div class="pcgrp">Sell (ขาย)</div>
+    <label class="pcrow"><span><u>1</u>. กำหนดขนาดกระดาษที่จะใช้พิมพ์ใบขาย เฉพาะเครื่องนี้</span><select id="pc_paper">${opt([["80", "กระดาษขนาดเล็ก กว้าง 80 มม. (กระดาษความร้อน)"], ["58", "กระดาษขนาดเล็ก กว้าง 58 มม. (กระดาษความร้อน)"]], paper.get())}</select></label>
+    <label class="pcrow"><span><u>2</u>. พิมพ์ใบขาย 2 ครั้ง หลังจากทำรายการขาย</span><select id="pc_twice">${opt([["0", "ไม่พิมพ์ (พิมพ์ใบขายครั้งเดียว)"], ["1", "พิมพ์ (เวลาทำรายการขาย ให้พิมพ์ใบขายออกมา 2 ครั้ง)"]], printTwice.get() ? "1" : "0")}</select></label>
+    <p class="mut">ใบกำกับภาษีเต็มรูปพิมพ์ขนาด A4 เสมอ · Off Line Mode, ลิ้นชักเก็บเงิน และจอแสดงผลลูกค้าของ SabuySoft เป็นของโปรแกรม Windows ระบบเว็บไม่ใช้</p>
+    <p class="pcbtns"><button type="button" id="pc_ok" class="okbtn">✔ OK (บันทึก)</button><button type="button" id="pc_close" class="cancelbtn">✖ Close</button></p></div>`;
+  $("#pc_ok").addEventListener("click", () => {
+    paper.set($("#pc_paper").value);
+    printTwice.set($("#pc_twice").value === "1");
+    toast("บันทึกแล้ว (มีผลเฉพาะเครื่องนี้)", "ok");
+  });
+  $("#pc_close").addEventListener("click", () => (location.hash = "#/sell"));
 }

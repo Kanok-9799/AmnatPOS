@@ -1,4 +1,5 @@
 import { wheelForPager } from "./paging.js";
+import { auth } from "./api.js";
 // Small UI helpers shared by all pages.
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -143,16 +144,17 @@ export function pagedTable(box, headers, rows, empty, before = "", perPage = 100
     box.innerHTML = before + table(headers, order.slice((page - 1) * perPage, page * perPage), empty);
     box.querySelectorAll("thead th").forEach((th, i) => {
       th.classList.add("sortable");
-      th.title = "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย";
+      th.title = "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย · Ctrl + กด = ยกเลิกการเรียง";
       th.classList.toggle("asc", i === sort.i && !sort.desc);
       th.classList.toggle("desc", i === sort.i && sort.desc);
-      th.onclick = () => sortBy(i);
+      th.onclick = (e) => sortBy(i, e.ctrlKey || e.metaKey);
     });
     if (pages > 1) box.appendChild(pager(page, pages, draw));
   };
   let cells = null; // each row's cell texts, read once on the first sort
-  const sortBy = (i) => {
+  const sortBy = (i, cancel) => {
     if (!rows.length) return;
+    if (cancel) { sort.i = -1; order = rows; return draw(1); } // Ctrl + click: back to the original order
     if (!cells) {
       const t = document.createElement("tbody");
       cells = new Map(rows.map((r) => {
@@ -216,13 +218,18 @@ function canSort(th) {
 }
 document.addEventListener("mouseover", (e) => {
   const th = e.target.closest?.("thead th");
-  if (th && !th.classList.contains("csort") && canSort(th)) { th.classList.add("csort"); th.title = th.title || "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย"; }
+  if (th && !th.classList.contains("csort") && canSort(th)) { th.classList.add("csort"); th.title = th.title || "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย · Ctrl + กด = ยกเลิกการเรียง"; }
 });
 document.addEventListener("click", (e) => {
   const th = e.target.closest?.("thead th");
   const t = canSort(th);
   if (!t) return;
   const i = [...th.parentElement.children].indexOf(th);
+  [...t.tb.rows].forEach((r, k) => r.dataset.o ??= k); // remember the first order, for Ctrl + click
+  if (e.ctrlKey || e.metaKey) { // Ctrl + click: cancel the sort (SabuySoft)
+    th.parentElement.querySelectorAll("th").forEach((x) => x.classList.remove("asc", "desc"));
+    return [...t.tb.rows].sort((a, b) => a.dataset.o - b.dataset.o).forEach((r) => t.tb.appendChild(r));
+  }
   const desc = th.classList.contains("asc");
   th.parentElement.querySelectorAll("th").forEach((x) => x.classList.remove("asc", "desc"));
   th.classList.add(desc ? "desc" : "asc");
@@ -234,3 +241,50 @@ document.addEventListener("click", (e) => {
     .sort((a, b) => { const c = num ? a[0] - b[0] : String(a[0]).localeCompare(String(b[0]), "th", { numeric: true }); return desc ? -c : c; })
     .forEach(([, r]) => t.tb.appendChild(r));
 });
+
+/**
+ * Right click on any list: "Select All Rows" and "Copy to Clipboard", like SabuySoft, to paste into Excel.
+ * Copies the rows picked with Select All Rows (or the selected row), with the column heads, tab separated.
+ */
+let gridMenu = null;
+const closeGridMenu = () => { gridMenu?.remove(); gridMenu = null; };
+const rowText = (tr) => [...tr.cells].map((c) => (c.querySelector("input,select")?.value ?? c.textContent).replace(/\s+/g, " ").trim()).join("\t");
+document.addEventListener("contextmenu", (e) => {
+  if (e.target.closest("input,textarea,select,dialog .dlg-btns")) return;
+  const table = e.target.closest("table");
+  const tb = table?.tBodies[0];
+  if (!tb || !tb.rows.length || table.classList.contains("kv")) return;
+  if (!auth.user || !auth.can("CopyGridDataToClipboard")) return; // Access Level 9: Can Copy Grid Data To Clipboard
+  e.preventDefault();
+  closeGridMenu();
+  gridMenu = document.createElement("div");
+  gridMenu.className = "gridmenu";
+  gridMenu.innerHTML = `<button type="button" data-a="all">Select All Rows (เลือกทุกบรรทัด)</button><button type="button" data-a="copy">Copy to Clipboard (คัดลอกไปวางใน Excel)</button>`;
+  gridMenu.style.left = `${Math.min(e.clientX, innerWidth - 300)}px`;
+  gridMenu.style.top = `${Math.min(e.clientY, innerHeight - 80)}px`;
+  (e.target.closest("dialog[open]") || document.body).appendChild(gridMenu);
+  gridMenu.addEventListener("click", async (ev) => {
+    const a = ev.target.dataset.a;
+    if (a === "all") [...tb.rows].forEach((r) => r.classList.add("csel"));
+    if (a === "copy") {
+      let rows = [...tb.querySelectorAll("tr.csel")];
+      if (!rows.length) rows = [...tb.querySelectorAll("tr.sel")];
+      if (!rows.length) rows = [e.target.closest("tr")].filter((r) => r && r.parentElement === tb);
+      const headRow = table.tHead?.rows[table.tHead.rows.length - 1];
+      const txt = [headRow ? rowText(headRow) : "", ...rows.map(rowText)].filter(Boolean).join("\r\n");
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast(`คัดลอก ${rows.length.toLocaleString("th-TH")} บรรทัดแล้ว ไปวางใน Excel ได้เลย`);
+      } catch {
+        toast("คัดลอกไม่ได้ (เบราว์เซอร์ไม่อนุญาต)", "err");
+      }
+    }
+    closeGridMenu();
+  });
+});
+document.addEventListener("click", (e) => {
+  if (gridMenu && !gridMenu.contains(e.target)) closeGridMenu();
+  const tb = e.target.closest?.("tbody");
+  if (tb && !gridMenu?.contains(e.target)) tb.querySelectorAll("tr.csel").forEach((r) => r.classList.remove("csel")); // a click on a row ends Select All Rows
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeGridMenu(); });

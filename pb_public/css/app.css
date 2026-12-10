@@ -963,3 +963,29 @@ dialog.cfdlg.sup { width: min(900px, 96vw); }
 .sell .head.d3 > div { grid-column: auto; }
 .sell .head.d3 > div:nth-child(4) { grid-column: 1; }
 .sell .head.d3 > .xrow { grid-column: 1 / 4; }
+
+/* right-click menu on lists: Select All Rows / Copy to Clipboard (SabuySoft) */
+.gridmenu { position: fixed; z-index: 9999; background: #fff; border: 1px solid #888; box-shadow: 2px 2px 6px rgba(0,0,0,.3); display: flex; flex-direction: column; min-width: 260px; }
+.gridmenu button { background: #fff; border: 0; border-radius: 0; text-align: left; padding: 6px 12px; font: inherit; cursor: pointer; }
+.gridmenu button:hover { background: #cde4ff; }
+tr.csel td { background: #cde4ff !important; }
+
+/* Update Program like SabuySoft Update */
+.upwin { padding-top: 0; }
+.upwin .uptitle { margin: 0 -14px 8px; padding: 6px 12px; background: #fff; border-bottom: 1px solid #ddd; }
+.upwin .upbar { background: #000; color: #fff; text-align: center; padding: 3px; margin-bottom: 10px; }
+.upwin .upver { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; justify-items: end; margin: 8px 0; }
+.upwin .upver output { justify-self: stretch; background: #eee; border: 1px solid #ccc; padding: 3px 6px; min-height: 1.6em; }
+.upwin .upnow { text-align: center; }
+.upwin .upbtn { background: linear-gradient(#a6f5a6, #5ee05e); border: 1px solid #3a3; color: #000; font-size: 26px; padding: 10px 50px; border-radius: 3px; }
+.upwin .upbtn:disabled { opacity: .55; }
+.upwin .upclose { text-align: right; }
+.upwin .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; padding: 4px 24px; }
+
+/* File > Program Config like SabuySoft */
+.pcfg .pctitle { margin: -14px -14px 8px; padding: 6px 12px; background: #fff; border-bottom: 1px solid #ddd; }
+.pcfg .pcgrp { color: #1a3fb0; font-weight: 700; margin: 6px 0 2px; }
+.pcfg .pcrow { display: grid; grid-template-columns: 340px 1fr; gap: 8px; align-items: center; padding: 2px 0 2px 12px; border-bottom: 1px solid #e3e3e3; }
+.pcfg .pcbtns { text-align: right; display: flex; gap: 8px; justify-content: flex-end; }
+.pcfg .okbtn { background: #ffff66; color: #000; border: 1px solid #b8b800; padding: 4px 20px; }
+.pcfg .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; padding: 4px 20px; }

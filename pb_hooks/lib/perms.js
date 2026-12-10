@@ -28,7 +28,7 @@ const GROUPS = [
     [12, "ExportToWebsite", "Can Export Data To Website", "สามารถ ส่งออกข้อมูลเพื่อนำไปเข้า up load เข้าเวปไซต์ได้", "a", "n"],
     [13, "UpdateProgram", "Can Update Program", "สามารถ Update Program ให้เป็น Version ใหม่ล่าสุดได้", "a"],
     [14, "ManageConnections", "Can Manage Connections", "สามารถ จัดการการเชื่อมต่อ ที่มีผลเฉพาะของเครื่องนี้ได้", "a", "n"],
-    [15, "ProgramConfig", "Can Program Config", "สามารถ กำหนดค่าการใช้งานของโปรแกรม ที่มีผลเฉพาะของเครื่องนี้ได้", "a", "n"],
+    [15, "ProgramConfig", "Can Program Config", "สามารถ กำหนดค่าการใช้งานของโปรแกรม ที่มีผลเฉพาะของเครื่องนี้ได้", "a"],
     [16, "Deactivate", "Can Deactivate Program", "สามารถ ถอดสิทธิ์การใช้งานโปรแกรมของเครื่องนี้ได้", "a", "n"],
   ]],
   ["3. Data (ข้อมูล)", [

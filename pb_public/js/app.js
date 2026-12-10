@@ -57,7 +57,7 @@ const MENU = [
     "-",
     { t: "Update Program (Update Program ให้เป็น Version ใหม่ล่าสุด)", h: "#/update", p: "UpdateProgram" },
     "-",
-    S("Program Config (กำหนดค่าการใช้งานของโปรแกรม จะมีผลเฉพาะเครื่องนี้เท่านั้น)", 2),
+    { t: "Program Config (กำหนดค่าการใช้งานของโปรแกรม จะมีผลเฉพาะเครื่องนี้เท่านั้น)", h: "#/config", p: "ProgramConfig" },
     S("Manage Connections (จัดการการเชื่อมต่อ จะมีผลเฉพาะเครื่องนี้เท่านั้น)", 0),
     "-",
     { t: "Exit", act: "logout" },
@@ -236,6 +236,7 @@ const ROUTES = {
   "/password": () => import("./pages/settings.js").then((m) => ({ render: m.renderPassword })),
   "/backup": () => import("./pages/settings.js").then((m) => ({ render: m.renderBackup })),
   "/update": () => import("./pages/settings.js").then((m) => ({ render: m.renderUpdate })),
+  "/config": () => import("./pages/settings.js").then((m) => ({ render: m.renderConfig })),
   "/report-sales": () => import("./pages/reports.js"),
   "/report-stock": () => import("./pages/reports.js").then((m) => ({ render: m.renderStock })),
   "/report-reorder": () => import("./pages/reports.js").then((m) => ({ render: m.renderReorder })),
@@ -470,11 +471,11 @@ async function renderLogin() {
   try {
     needSetup = (await api("/pos/setup")).needed;
   } catch {}
-  app.innerHTML = `<form class="card login" id="f"><img class="login-logo" src="/img/app-logo.png?v=2" alt="AmnatPOS"><h2>เข้าสู่ระบบ AmnatPOS</h2>
-    <label>ชื่อผู้ใช้ หรือ อีเมล<input name="identity" required autofocus></label>
-    <label>รหัสผ่าน<input name="password" type="password" required></label>
+  app.innerHTML = `<form class="card login" id="f"><img class="login-logo" src="/img/app-logo.png?v=2" alt="AmnatPOS"><h2>Log In (เข้าสู่ระบบ AmnatPOS)</h2>
+    <label>User Name (ชื่อผู้ใช้ หรือ อีเมล)<input name="identity" required autofocus></label>
+    <label>Password (รหัสผ่าน)<input name="password" type="password" required></label>
     <label class="chk remember"><input type="checkbox" id="remember"> จำข้อมูลเข้าใช้บนเครื่องนี้ (เครื่องประจำตัว)</label>
-    <p><button class="p big" style="width:100%">เข้าสู่ระบบ</button></p>
+    <p><button class="p big" style="width:100%">✔ OK (Log In)</button></p>
     <div id="gbox" hidden><p class="mut" style="text-align:center">หรือ</p><button type="button" id="gbtn" class="big" style="width:100%">เข้าสู่ระบบด้วย Google</button></div>
     <div class="login-more">
       ${needSetup ? `<button type="button" id="setupBtn" class="p">สร้างร้าน (ใช้งานครั้งแรก)</button>` : ""}

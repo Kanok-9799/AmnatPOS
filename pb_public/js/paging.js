@@ -128,6 +128,11 @@ export function sortableHeads(grid, fields, onSort) {
     if (!th) return;
     const f = fields()[[...th.parentElement.children].indexOf(th)];
     if (!f) return;
+    if (e.ctrlKey || e.metaKey) { // Ctrl + click: cancel the sort (SabuySoft)
+      if (!st.f) return;
+      st.f = "";
+      return onSort("");
+    }
     st.desc = st.f === f ? !st.desc : false;
     st.f = f;
     onSort(api.sort());
@@ -140,7 +145,7 @@ export function sortableHeads(grid, fields, onSort) {
         th.classList.toggle("sortable", !!fs[i]);
         th.classList.toggle("asc", !!fs[i] && fs[i] === st.f && !st.desc);
         th.classList.toggle("desc", !!fs[i] && fs[i] === st.f && st.desc);
-        if (fs[i]) th.title = "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย";
+        if (fs[i]) th.title = "กดเพื่อเรียง น้อยไปมาก / มากไปน้อย · Ctrl + กด = ยกเลิกการเรียง";
       });
     },
   };
