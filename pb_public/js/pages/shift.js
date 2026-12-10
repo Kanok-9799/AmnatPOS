@@ -41,7 +41,7 @@ export async function render(app) {
     const s = r?.sale;
     $("#cnt2").textContent = `${s ? 1 : 0} รายการ`;
     $("#det").innerHTML = table(["Sell ID", "เลขที่เอกสาร", "เลขที่ใบกำกับภาษี", "วันที่เอกสาร", "#จำนวนเงินที่ลูกค้าชำระในบิลนี้"],
-      s ? [`<tr><td class="n">${esc(s.legacy_id || "")}</td><td><a href="#/sales?q=${encodeURIComponent(s.doc_no)}">${esc(s.doc_no)}</a></td><td>${/^IV|tax/i.test(s.doc_type || "") ? esc(s.doc_no) : ""}</td><td>${thDate(s.date)}</td><td class="n">${fm(s.total)}</td></tr>`] : [], " ");
+      s ? [`<tr><td class="n">${esc(s.legacy_id || "")}</td><td><a href="#/sales?q=${encodeURIComponent(s.doc_no)}">${esc(s.doc_no)}</a></td><td>${s.doc_type === "sale_iv" ? esc(s.doc_no) : ""}</td><td>${thDate(s.date)}</td><td class="n">${fm(s.total)}</td></tr>`] : [], " ");
   };
   const paint = () => {
     const pages = Math.max(1, Math.ceil(rows.length / PER));

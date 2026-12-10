@@ -1101,3 +1101,6 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .scard .scb { display: flex; gap: 6px; justify-content: flex-end; }
 .scard .vgrid .pager { position: sticky; left: 0; }
 .scard #pgrid td:first-child { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.bview.upview { grid-template-rows: auto auto minmax(160px, 1fr) auto auto minmax(120px, 0.8fr) auto; }
+.upview tr.uplate td { color: #c00; }
+.rpview .row2, .upview .row2 { display: flex; gap: 4px; }

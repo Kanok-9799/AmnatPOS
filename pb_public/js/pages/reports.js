@@ -267,3 +267,140 @@ export async function renderProfitDMY(app) {
   showFields();
   await load();
 }
+
+// print a report window: title + the given tables (SabuySoft "Print" buttons)
+function printTables(title, ...tables) {
+  const w = window.open("", "_blank");
+  w.document.write(`<html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:12px sans-serif}table{border-collapse:collapse;width:100%;margin-bottom:10px}td,th{border:1px solid #999;padding:2px 4px}.n{text-align:right}.pager{display:none}</style></head><body><h3>${esc(title)}</h3>${tables.map((t) => t?.outerHTML || "").join("")}</body></html>`);
+  w.document.close();
+  w.print();
+}
+
+// ---------- Report Vat Sell / Vat Buy (รายงานภาษีขาย / ภาษีซื้อ), like SabuySoft: one month, all bills ----------
+async function vatReport(app, kind) {
+  app.className = "full";
+  const sell = kind === "sell";
+  const br = await brOptions();
+  const now = new Date();
+  app.innerHTML = `<div class="bview rpview ss">
+    <div class="vtop"><div class="vfilter"><div class="vpane rpdmy">
+      <label>View Type (รูปแบบการแสดง)<select id="f_v"><option value="vat">แสดงเฉพาะรายการที่มีภาษี</option><option value="free">แสดงเฉพาะรายการที่ยกเว้นภาษี</option><option value="">แสดงรายงาน${sell ? "ขาย" : "ซื้อ"}ทั้งหมด</option></select></label>
+      <label>Month / Year (เดือน / ปี)<span class="row2"><select id="f_m">${TH_MONTHS.map((m, i) => `<option value="${i + 1}" ${i === now.getMonth() ? "selected" : ""}>${m}</option>`).join("")}</select><input type="number" id="f_y" value="${now.getFullYear() + 543}" min="2500" max="2700" style="width:90px"></span></label>
+      <label>Branch Name (ชื่อสาขา)<select id="f_br">${br.html}</select></label></div></div></div>
+    <div class="vcap"><span>${sell ? "Vat Sell (รายการภาษีขาย)" : "Vat Buy (รายการภาษีซื้อ)"}</span><b id="sum" class="dwsum"></b><span id="cnt">0 รายการ</span></div>
+    <div class="vgrid" id="grid"></div>
+    <div class="vbtns"><button type="button" id="b_close" class="closebtn">⏻ <u>C</u>lose</button><span class="sp"></span><button type="button" id="b_csv">ส่งออก Excel (CSV)</button><button type="button" id="b_print">🖨 <u>P</u>rint (พิมพ์)</button><button type="button" id="b_search" class="ic">🔍 <u>S</u>earch (ค้นหา)</button></div></div>`;
+  let rows = [];
+  const pad = (n) => String(n).padStart(2, "0");
+  const load = async () => {
+    const y = Number($("#f_y").value) - 543, m = Number($("#f_m").value);
+    const from = `${y}-${pad(m)}-01`, to = `${y}-${pad(m)}-${pad(new Date(y, m, 0).getDate())}`;
+    const parts = [`status = "active"`, `date >= ${q(utcStart(from))}`, `date < ${q(utcEnd(to))}`];
+    if (sell) parts.push(`doc_type != "quote"`);
+    if ($("#f_br").value) parts.push(`branch = ${q($("#f_br").value)}`);
+    if ($("#f_v").value === "vat") parts.push(`vat_amt > 0`);
+    if ($("#f_v").value === "free") parts.push(`vat_amt = 0`);
+    const items = sell
+      ? await col("sales").all({ filter: parts.join(" && "), sort: "date,doc_no", fields: "date,doc_no,customer_name,before_vat,vat_amt,total" })
+      : await col("purchases").all({ filter: parts.join(" && "), sort: "date,doc_no", fields: "date,doc_no,supplier_doc_no,before_vat,vat_amt,total,expand.supplier.name", expand: "supplier" });
+    rows = items.map((r) => ({ date: r.date, no: sell ? r.doc_no : r.supplier_doc_no || r.doc_no, name: sell ? r.customer_name : r.expand?.supplier?.name || "", bv: r.before_vat, vat: r.vat_amt, total: r.total }));
+    const s = rows.reduce((a, r) => ({ bv: a.bv + r.bv, vat: a.vat + r.vat }), { bv: 0, vat: 0 });
+    $("#cnt").textContent = `${rows.length} รายการ`;
+    $("#sum").textContent = `(รวมก่อน VAT = ${fm(s.bv)}) , (รวม VAT = ${fm(s.vat)})`;
+    pagedTable($("#grid"), ["#ลำดับ", "วันที่", "เลขที่ใบกำกับภาษี", sell ? "ชื่อลูกค้า (Customer Name)" : "ชื่อผู้ขาย (Supplier Name)", "#จำนวนเงินก่อน VAT", "#VAT"],
+      rows.map((r, k) => `<tr><td class="n">${k + 1}</td><td>${thDate(r.date, false)}</td><td>${esc(r.no)}</td><td>${esc(r.name)}</td><td class="n">${fm(r.bv)}</td><td class="n">${fm(r.vat)}</td></tr>`), "ไม่พบรายการในเดือนนี้");
+  };
+  const go = () => load().catch((e) => toast(e.message, "err"));
+  $("#b_search").addEventListener("click", go);
+  ["#f_v", "#f_m", "#f_y", "#f_br"].forEach((x) => $(x).addEventListener("change", go));
+  $("#b_csv").addEventListener("click", () => csvDownload(`vat-${kind}.csv`, [["วันที่", "เลขที่ใบกำกับภาษี", sell ? "ชื่อลูกค้า" : "ชื่อผู้ขาย", "ก่อน VAT", "VAT"], ...rows.map((r) => [thDate(r.date, false), r.no, r.name, r.bv.toFixed(2), r.vat.toFixed(2)])]));
+  $("#b_print").addEventListener("click", () => {
+    const t = document.createElement("table");
+    t.innerHTML = `<tr><th>ลำดับ</th><th>วันที่</th><th>เลขที่ใบกำกับภาษี</th><th>${sell ? "ชื่อลูกค้า" : "ชื่อผู้ขาย"}</th><th>ก่อน VAT</th><th>VAT</th></tr>${rows.map((r, k) => `<tr><td class="n">${k + 1}</td><td>${thDate(r.date, false)}</td><td>${esc(r.no)}</td><td>${esc(r.name)}</td><td class="n">${fm(r.bv)}</td><td class="n">${fm(r.vat)}</td></tr>`).join("")}<tr><td colspan="4"><b>รวม</b></td><td class="n"><b>${fm(rows.reduce((a, r) => a + r.bv, 0))}</b></td><td class="n"><b>${fm(rows.reduce((a, r) => a + r.vat, 0))}</b></td></tr>`;
+    printTables(`รายงานภาษี${sell ? "ขาย" : "ซื้อ"} เดือน ${TH_MONTHS[Number($("#f_m").value) - 1]} ${$("#f_y").value} · ${$("#f_br").selectedOptions[0]?.textContent || ""}`, t);
+  });
+  $("#b_close").addEventListener("click", () => (location.hash = "#/"));
+  await load();
+}
+export const renderVatSell = (app) => vatReport(app, "sell");
+export const renderVatBuy = (app) => vatReport(app, "buy");
+
+// ---------- Report Unpaid Customer / Supplier (ลูกหนี้ / เจ้าหนี้ ค้างชำระ), like SabuySoft ----------
+async function unpaidReport(app, kind) {
+  app.className = "full";
+  const cus = kind === "customer";
+  const br = await brOptions();
+  app.innerHTML = `<div class="bview upview ss">
+    <div class="vtop"><div class="vfilter"><div class="vpane rpdmy">
+      <label>${cus ? "Customer Name (ชื่อลูกหนี้ - ลูกค้า)" : "Supplier Name (ชื่อเจ้าหนี้ - ผู้จำหน่าย)"}<input id="f_n" style="width:280px"></label>
+      <label>Branch Name (ชื่อสาขา)<select id="f_br">${br.html}</select></label></div></div></div>
+    <div class="vcap"><span>${cus ? "Unpaid Customer (รายการลูกหนี้ ค้างชำระ)" : "Unpaid Supplier (รายการเจ้าหนี้ ค้างชำระ)"}</span><b id="sum" class="dwsum"></b><span id="cnt">0 รายการ</span></div>
+    <div class="vgrid" id="grid"></div>
+    <div class="vbtns"><span class="sp"></span><button type="button" id="b_print">🖨 <u>P</u>rint Report (พิมพ์รายงาน)</button><button type="button" id="b_search" class="ic">🔍 <u>S</u>earch (ค้นหา)</button></div>
+    <div class="vcap"><span>${cus ? "Unpaid Customer Detail (รายละเอียด ลูกหนี้ ค้างชำระ)" : "Unpaid Supplier Detail (รายละเอียด เจ้าหนี้ ค้างชำระ)"}</span><span id="cnt2">0 รายการ</span></div>
+    <div class="vgrid" id="det"></div>
+    <div class="vclose"><button type="button" id="b_close" class="closebtn">⏻ <u>C</u>lose</button></div></div>`;
+  let groups = [], sel = 0;
+  const detail = () => {
+    const g = groups[sel];
+    const bills = g?.bills || [];
+    $("#cnt2").textContent = `${bills.length} รายการ`;
+    $("#det").innerHTML = table(["สาขา", cus ? "#Sell ID" : "#Buy ID", cus ? "เลขที่ใบกำกับ" : "เลขที่บิลผู้ขาย", "Doc No.", "วันที่", "#Credit (วัน)", "วันครบกำหนดชำระ", "#ยอดเงิน", "#ยอดชำระแล้ว", "#ยอดค้างชำระ"],
+      bills.map((b) => `<tr class="${b.due && b.due < new Date().toISOString() ? "uplate" : ""}"><td>${esc(branchName(br.list, b.branch))}</td><td class="n">${b.legacy_id || ""}</td><td>${esc(b.inv)}</td><td>${esc(b.doc_no)}</td><td>${thDate(b.date, false)}</td><td class="n">${b.credit || 0}</td><td>${b.due ? thDate(b.due, false) : ""}</td><td class="n">${fm(b.total)}</td><td class="n">${fm(b.paid)}</td><td class="n">${fm(b.left)}</td></tr>`), " ");
+  };
+  const paint = () => {
+    $("#cnt").textContent = `${groups.length} รายการ`;
+    $("#sum").textContent = `(รวมยอดค้างชำระ = ${fm(groups.reduce((a, g) => a + g.left, 0))})`;
+    $("#grid").innerHTML = table(["ชื่อสาขา", cus ? "ชื่อลูกค้า (Customer Name)" : "ชื่อผู้ขาย (Supplier Name)", "#จำนวนบิลค้างชำระ", "#ยอดค้างชำระ"],
+      groups.map((g, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""}"><td>${esc(branchName(br.list, g.branch))}</td><td>${esc(g.name)}</td><td class="n">${g.bills.length}</td><td class="n">${fm(g.left)}</td></tr>`), "ไม่มียอดค้างชำระ");
+    detail();
+  };
+  $("#grid").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-i]");
+    if (!tr) return;
+    sel = Number(tr.dataset.i);
+    $("#grid").querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+    tr.classList.add("sel");
+    detail();
+  });
+  const load = async () => {
+    const parts = [`status = "active"`, `paid = false`];
+    if (cus) parts.push(`doc_type != "quote"`);
+    if ($("#f_br").value) parts.push(`branch = ${q($("#f_br").value)}`);
+    const n = $("#f_n").value.trim();
+    if (n) parts.push(cus ? `(customer_name ~ ${q(n)} || customer.name ~ ${q(n)})` : `supplier.name ~ ${q(n)}`);
+    const items = cus
+      ? await col("sales").all({ filter: parts.join(" && "), sort: "date", fields: "id,legacy_id,branch,customer,customer_name,doc_no,doc_type,date,credit_days,due_date,total,paid_amt,expand.customer.name", expand: "customer" })
+      : await col("purchases").all({ filter: parts.join(" && "), sort: "date", fields: "id,legacy_id,branch,supplier,doc_no,supplier_doc_no,date,credit_days,due_date,total,paid_amt,expand.supplier.name", expand: "supplier" });
+    const map = new Map();
+    for (const r of items) {
+      const left = Math.round((r.total - (r.paid_amt || 0)) * 100) / 100;
+      if (left <= 0) continue;
+      const pid = cus ? r.customer || "name:" + r.customer_name : r.supplier;
+      const name = cus ? r.expand?.customer?.name || r.customer_name || "-" : r.expand?.supplier?.name || "-";
+      const key = r.branch + "|" + pid;
+      const g = map.get(key) || { branch: r.branch, name, bills: [], left: 0 };
+      g.bills.push({ branch: r.branch, legacy_id: r.legacy_id, inv: cus ? (r.doc_type === "sale_iv" ? r.doc_no : "") : r.supplier_doc_no, doc_no: r.doc_no, date: r.date, credit: r.credit_days, due: r.due_date, total: r.total, paid: r.paid_amt || 0, left });
+      g.left += left;
+      map.set(key, g);
+    }
+    groups = [...map.values()].sort((a, b) => b.left - a.left);
+    sel = 0;
+    paint();
+  };
+  const go = () => load().catch((e) => toast(e.message, "err"));
+  $("#b_search").addEventListener("click", go);
+  $("#f_br").addEventListener("change", go);
+  $("#f_n").addEventListener("keydown", (e) => e.key === "Enter" && go());
+  $("#b_print").addEventListener("click", () => {
+    const t = document.createElement("table");
+    t.innerHTML = `<tr><th>ชื่อสาขา</th><th>${cus ? "ลูกค้า" : "ผู้จำหน่าย"}</th><th>เลขที่</th><th>วันที่</th><th>ครบกำหนด</th><th>ยอดเงิน</th><th>ชำระแล้ว</th><th>ค้างชำระ</th></tr>` +
+      groups.map((g) => g.bills.map((b) => `<tr><td>${esc(branchName(br.list, g.branch))}</td><td>${esc(g.name)}</td><td>${esc(b.inv || b.doc_no)}</td><td>${thDate(b.date, false)}</td><td>${b.due ? thDate(b.due, false) : ""}</td><td class="n">${fm(b.total)}</td><td class="n">${fm(b.paid)}</td><td class="n">${fm(b.left)}</td></tr>`).join("") + `<tr><td colspan="7"><b>รวม ${esc(g.name)} (${g.bills.length} บิล)</b></td><td class="n"><b>${fm(g.left)}</b></td></tr>`).join("") +
+      `<tr><td colspan="7"><b>รวมทั้งหมด</b></td><td class="n"><b>${fm(groups.reduce((a, g) => a + g.left, 0))}</b></td></tr>`;
+    printTables(`รายงาน${cus ? "ลูกหนี้" : "เจ้าหนี้"}ค้างชำระ · ${$("#f_br").selectedOptions[0]?.textContent || ""} · ${thDate(new Date().toISOString(), false)}`, t);
+  });
+  $("#b_close").addEventListener("click", () => (location.hash = "#/"));
+  await load();
+}
+export const renderUnpaidCustomer = (app) => unpaidReport(app, "customer");
+export const renderUnpaidSupplier = (app) => unpaidReport(app, "supplier");
