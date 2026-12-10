@@ -196,7 +196,9 @@ export async function render(app) {
 async function officerDialog(u, blist) {
   const isNew = !u;
   const pending = !!u?.pending;
-  u = u || { role: "cashier", active: true, branch: auth.user.branch, branches: [], sex: "" };
+  u = u || { role: "cashier", active: true, branch: auth.user.branch, branches: [], sex: "male" };
+  // a new officer shows the ID it will get (SabuySoft shows the next number)
+  const nextNo = isNew ? ((await col("users").first("legacy_no > 0", { sort: "-legacy_no", fields: "legacy_no" }).catch(() => null))?.legacy_no || 0) + 1 : 0;
   const home = u.branch || blist[0]?.id || "";
   const login = new Set([home, ...(u.branches || [])].filter(Boolean));
   const roles = auth.isAdmin ? ROLES : ROLES.filter((r) => r[0] !== "admin");
@@ -206,11 +208,11 @@ async function officerDialog(u, blist) {
     <div class="tabs"><button type="button" class="on" data-t="a">Officer Data</button><button type="button" data-t="b">Web Application (เข้าระบบ)</button></div>
     <div class="tpane" data-p="a">
       <div class="ofleft">
-        <div class="ofl"><span>Officer ID (ID พนักงาน)</span><output class="ro n">${esc(u.legacy_no || "")}</output></div>
-        ${f('<b class="req">*</b> Name (ชื่อพนักงาน)', "name", u.name, "required autofocus")}
+        <div class="ofl"><span>Officer ID (ID พนักงาน)</span><output class="ro n">${esc(u.legacy_no || nextNo || "")}</output></div>
+        ${f('<b class="req">* Name (ชื่อพนักงาน)</b>', "name", u.name, "required autofocus")}
         <div class="ofrow">${f("Officer Code (รหัสพนักงาน)", "code", u.code, 'maxlength="20"')}<label class="chk"><input type="checkbox" id="autocode"> Auto Generate Code</label></div>
         ${f("BarCode", "barcode", u.barcode, 'maxlength="40"')}
-        <label class="ofl"><span>Sex (เพศ)</span><select name="sex">${opt([["", ""], ["male", "ชาย"], ["female", "หญิง"]], u.sex || "")}</select></label>
+        <label class="ofl"><span>Sex (เพศ)</span><select name="sex">${opt([["male", "ชาย"], ["female", "หญิง"], ["", "-"]], u.sex || "")}</select></label>
         <label class="ofl"><span>Address (ที่อยู่)</span><textarea name="address" rows="2">${esc(u.address || "")}</textarea></label>
         <div class="ofrow"><button type="button" id="picbtn" class="picname">Picture Name (ไฟล์รูปภาพ)</button><input type="file" id="picfile" accept="image/*" hidden><span id="picnm" class="mut">${esc(u.picture || "")}</span></div>
         <div class="ofrow2"><div>
@@ -241,7 +243,7 @@ async function officerDialog(u, blist) {
   </div>`;
   let picFile = null;
   const ok = await dialog({
-    title: isNew ? "เพิ่มรายการพนักงาน ( Add Officer )" : pending ? `อนุมัติพนักงานใหม่ ( Approve Officer ): ${u.name}` : "แก้ไขรายการพนักงาน ( Edit Officer )",
+    title: isNew ? "เพิ่มรายการพนักงาน ( Add new Officer )" : pending ? `อนุมัติพนักงานใหม่ ( Approve Officer ): ${u.name}` : "แก้ไขรายการพนักงาน ( Edit Officer )",
     wide: true,
     body,
     buttons: [{ label: pending ? "✔ อนุมัติ (Approve)" : isNew ? "✔ OK (เพิ่ม)" : "✔ OK (แก้ไข)", value: true, cls: "p okbtn", submit: true }, { label: "✖ Cancel", value: null, cls: "cxbtn" }],
