@@ -17,14 +17,36 @@ const DEL = '<i class="r">✖</i>';
 const SEARCH = "🔍";
 
 // ---------- Product Group / Brand (same window, different words) ----------
-const GROUP = { collection: "product_groups", nameLabel: "Product Group Name (ชื่อกลุ่มสินค้า)", caption: "Product Group Detail (รายการกลุ่มสินค้า)", nameHead: "ชื่อกลุ่มสินค้า", noun: "กลุ่มสินค้า" };
-const BRAND = { collection: "brands", nameLabel: "Brand Name (ชื่อยี่ห้อ)", caption: "Brand Detail (รายการยี่ห้อสินค้า)", nameHead: "ชื่อยี่ห้อสินค้า", noun: "ยี่ห้อสินค้า" };
+
+// SabuySoft's small Add / Edit window: "<ID> (รหัส...)" shown greyed, red "* Name", more rows, "Not use" when editing,
+// yellow ✔ OK (เพิ่ม / แก้ไข) and red ✖ Cancel.
+const ssRow = (label, input, req = false) => `<label class="ssf-r"><span class="${req ? "req" : ""}">${req ? "* " : ""}${label}</span>${input}</label>`;
+function ssForm({ title, idLabel, idValue, isNew, active = true, rows, onSubmit }) {
+  return dialog({
+    title,
+    wide: true,
+    body: `<div class="ssf">${ssRow(idLabel, `<output class="ro n">${esc(idValue ?? "")}</output>`)}${rows}${
+      isNew ? "" : ssRow("Status (สถานะ)", `<label class="chk"><input type="checkbox" name="_notuse" ${active ? "" : "checked"}> Not use (ไม่ใช้แล้ว)</label>`)
+    }</div>`,
+    buttons: [{ label: isNew ? "✔ OK (เพิ่ม)" : "✔ OK (แก้ไข)", cls: "p okbtn", submit: true }, { label: "✖ Cancel", value: null, cls: "cxbtn" }],
+    onOpen: (dlg) => dlg.classList.add("ssfdlg"),
+    onSubmit: (dlg) => onSubmit(dlg, isNew || !$("[name=_notuse]", dlg).checked),
+  });
+}
+const nextId = async (collection) => ((await col(collection).list({ sort: "-legacy_id", perPage: 1, skipTotal: 1 })).items[0]?.legacy_id || 0) + 1;
+
+const GROUP = { collection: "product_groups", en: "Product Group", idLabel: "Product Group ID (รหัสกลุ่มสินค้า)", nameLabel: "Product Group Name (ชื่อกลุ่มสินค้า)", caption: "Product Group Detail (รายการกลุ่มสินค้า)", nameHead: "ชื่อกลุ่มสินค้า", noun: "กลุ่มสินค้า" };
+const BRAND = { collection: "brands", en: "Brand", idLabel: "Brand ID (รหัสยี่ห้อสินค้า)", nameLabel: "Brand Name (ชื่อยี่ห้อ)", caption: "Brand Detail (รายการยี่ห้อสินค้า)", nameHead: "ชื่อยี่ห้อสินค้า", noun: "ยี่ห้อสินค้า" };
+const DELIVERY = { collection: "deliveries", en: "Delivery", idLabel: "Delivery ID (รหัสการขนส่ง)", nameLabel: "Delivery Name (ชื่อการขนส่ง)", caption: "Delivery Detail (รายการการขนส่ง)", nameHead: "ชื่อการขนส่ง", noun: "การขนส่ง", comment: true, add: "AddDelivery", edit: "EditCancelDelivery", tone: "grey" };
+const BFI = { collection: "bfis", en: "BFI", idLabel: "BFI ID (รหัสสถาบันการเงิน)", nameLabel: "BFI Name (ชื่อสถาบันการเงิน)", caption: "BFI Detail (รายการสถาบันการเงิน)", nameHead: "ชื่อสถาบันการเงิน", noun: "สถาบันการเงิน", comment: true, add: "AddBFI", edit: "EditCancelBFI", tone: "grey" };
+export const renderDeliveries = (app) => masterPage(app, DELIVERY);
+export const renderBfis = (app) => masterPage(app, BFI);
 export const renderGroups = (app) => masterPage(app, GROUP);
 export const renderBrands = (app) => masterPage(app, BRAND);
 
 async function masterPage(app, d) {
   app.className = "full";
-  const mgr = d.collection === "brands" ? auth.can("AddBrand") || auth.can("EditCancelBrand") : auth.can("AddProductGroup") || auth.can("EditCancelProductGroup");
+  const mgr = d.add ? auth.can(d.add) || auth.can(d.edit) : d.collection === "brands" ? auth.can("AddBrand") || auth.can("EditCancelBrand") : auth.can("AddProductGroup") || auth.can("EditCancelProductGroup");
   app.innerHTML = `<div class="ssp grey">
     <div class="sfilter">
       <label class="w3">${esc(d.nameLabel)}<input id="f_name" autofocus></label>
@@ -43,8 +65,8 @@ async function masterPage(app, d) {
   let items = [];
   let sel = -1;
   const paint = () => {
-    $("#grid").innerHTML = `<table><thead><tr>${["ID", d.nameHead, "Status", "Create Time", "Create Officer", "Update Time", "Update Officer"].map(head).join("")}</tr></thead><tbody>${items
-      .map((r, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${r.active ? "" : "void"}"><td class="n">${r.legacy_id || ""}</td><td class="nm">${esc(r.name)}</td><td>${r.active ? "" : "ยกเลิก"}</td><td>${when(r.ctime)}</td><td>${who(r, "created_by")}</td><td>${when(r.utime)}</td><td>${who(r, "updated_by")}</td></tr>`)
+    $("#grid").innerHTML = `<table><thead><tr>${["ID", d.nameHead, ...(d.comment ? ["หมายเหตุ (Comment)"] : []), "Status", "Create Time", "Create Officer", "Update Time", "Update Officer"].map(head).join("")}</tr></thead><tbody>${items
+      .map((r, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${r.active ? "" : "void"}"><td class="n">${r.legacy_id || ""}</td><td class="nm">${esc(r.name)}</td>${d.comment ? `<td>${esc(r.comment || "")}</td>` : ""}<td>${r.active ? "" : "ยกเลิก"}</td><td>${when(r.ctime)}</td><td>${who(r, "created_by")}</td><td>${when(r.utime)}</td><td>${who(r, "updated_by")}</td></tr>`)
       .join("")}</tbody></table>`;
     $("#cnt").textContent = count(items.length);
   };
@@ -56,31 +78,34 @@ async function masterPage(app, d) {
     sel = items.length ? 0 : -1;
     paint();
   };
-  const ask = (title, value = "") =>
-    dialog({
-      title,
-      body: field(d.nameHead, "name", value, "required autofocus"),
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
-      onSubmit: (dlg) => $("[name=name]", dlg).value.trim(),
+  const ask = async (r) =>
+    ssForm({
+      title: r ? `Edit ${d.en} (แก้ไข${d.noun})` : `Add ${d.en} (เพิ่ม${d.noun})`,
+      idLabel: d.idLabel,
+      idValue: r ? r.legacy_id : await nextId(d.collection),
+      isNew: !r,
+      active: r?.active ?? true,
+      rows: ssRow(`Name (${d.nameHead})`, `<input name="name" value="${esc(r?.name || "")}" required autofocus>`, true) +
+        (d.comment ? ssRow("Comment (หมายเหตุ)", `<input name="comment" value="${esc(r?.comment || "")}">`) : ""),
+      onSubmit: (dlg, active) => ({ name: $("[name=name]", dlg).value.trim(), ...(d.comment ? { comment: $("[name=comment]", dlg).value.trim() } : {}), active }),
     });
   const guard = () => (mgr ? true : (toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"), false));
   const add = async () => {
     if (!guard()) return;
-    const name = await ask(`เพิ่ม${d.noun}`);
-    if (!name) return;
-    const last = await col(d.collection).list({ sort: "-legacy_id", perPage: 1, skipTotal: 1 });
-    await col(d.collection).create({ name, active: true, legacy_id: (last.items[0]?.legacy_id || 0) + 1 });
+    const v = await ask(null);
+    if (!v?.name) return;
+    await col(d.collection).create({ ...v, active: true, legacy_id: await nextId(d.collection) });
     toast(`เพิ่ม${d.noun}แล้ว`);
-    $("#f_name").value = name;
+    $("#f_name").value = v.name;
     await search();
   };
   const edit = async () => {
     const r = items[sel];
     if (!r) return toast(`เลือก${d.noun}ก่อน`, "err");
     if (!guard()) return;
-    const name = await ask(`แก้ไข${d.noun}`, r.name);
-    if (!name) return;
-    await col(d.collection).update(r.id, { name });
+    const v = await ask(r);
+    if (!v?.name) return;
+    await col(d.collection).update(r.id, v);
     await search();
   };
   const cancel = async () => {
@@ -108,6 +133,7 @@ async function masterPage(app, d) {
   });
   $("#grid").addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-i]")) run(edit)(); });
   paint();
+  run(search)(); // the list opens filled
 }
 
 // ---------- Unit ----------
@@ -324,26 +350,28 @@ export async function serviceDialog(r, groups) {
   groups = groups || (await col("product_groups").all({ sort: "name" }));
   const isNew = !r;
   r = r || { active: true };
-  const num = (label, name) => field(label, name, r[name] ?? 0, 'type="number" step="any"');
-  const data = await dialog({
-    title: isNew ? "Add (เพิ่มบริการ)" : "Edit (แก้ไขบริการ)",
-    wide: true,
-    body: `${field("ชื่อบริการ", "name", r.name, "required autofocus")}
-      <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n)).join("")}</div>
-      <div class="g2">${select("กลุ่มสินค้า", "group", [["", "ไม่ระบุกลุ่มสินค้า"], ...groups.filter((g) => g.active || g.id === r.group).map((g) => [g.id, g.name])], r.group || "")}
-      <label class="chk" style="align-self:end"><input type="checkbox" name="hot" ${r.hot ? "checked" : ""}> Hot Product</label></div>`,
-    buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
-    onSubmit: (dlg) => ({
+  const num = (n) => ssRow(`Price <u>${n}</u> (ราคาขาย ${n})`, `<input name="price${n}" type="number" step="any" class="n red" value="${r["price" + n] ?? 0}">`);
+  const data = await ssForm({
+    title: isNew ? "Service Add ( เพิ่มรายการ บริการ )" : "Service Edit ( แก้ไขรายการ บริการ )",
+    idLabel: "Service ID (รหัสสินค้าบริการ)",
+    idValue: isNew ? await nextId("services") : r.legacy_id,
+    isNew,
+    active: r.active,
+    rows: `${ssRow("Name (ชื่อบริการ)", `<input name="name" value="${esc(r.name || "")}" required autofocus>`, true)}
+      ${[1, 2, 3, 4, 5].map(num).join("")}
+      ${ssRow("Product Group (กลุ่มสินค้า)", `<select name="group">${[["", "ไม่ระบุกลุ่มสินค้า"], ...groups.filter((g) => g.active || g.id === r.group).map((g) => [g.id, g.name])].map(([k, l]) => `<option value="${esc(k)}" ${k === (r.group || "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`)}
+      ${ssRow("", `<label class="chk"><input type="checkbox" name="hot" ${r.hot ? "checked" : ""}> Hot Product</label>`)}`,
+    onSubmit: (dlg, active) => ({
       name: $("[name=name]", dlg).value.trim(),
       ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => ["price" + n, Number($(`[name=price${n}]`, dlg).value) || 0])),
       group: $("[name=group]", dlg).value,
       hot: $("[name=hot]", dlg).checked,
+      active,
     }),
   });
   if (!data) return null;
   if (isNew) {
-    const last = await col("services").list({ sort: "-legacy_id", perPage: 1, skipTotal: 1 });
-    return col("services").create({ ...data, active: true, legacy_id: (last.items[0]?.legacy_id || 0) + 1 });
+    return col("services").create({ ...data, active: true, legacy_id: await nextId("services") });
   }
   return col("services").update(r.id, data);
 }
@@ -382,7 +410,7 @@ export async function renderServices(app) {
   const paint = () => {
     $("#grid").innerHTML = `<table><thead><tr>${heads.map(head).join("")}</tr></thead><tbody>${items
       .map(
-        (r, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${r.active ? "" : "void"}"><td class="n">${r.legacy_id || ""}</td><td class="nm">${esc(r.name)}</td>${[1, 2, 3, 4, 5].map((n) => `<td class="n">${fm(r["price" + n])}</td>`).join("")}
+        (r, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${r.active ? "" : "void"}"><td class="n">${r.legacy_id || ""}</td><td class="nm">${esc(r.name)}</td>${[1, 2, 3, 4, 5].map((n) => `<td class="n ${n > 1 && r["price" + n] ? "pk" : ""}">${fm(r["price" + n])}</td>`).join("")}
         <td>${esc(r.expand?.group?.name || "")}</td><td class="c">${r.hot ? "✔" : ""}</td><td>${r.active ? "" : "ยกเลิก"}</td><td>${who(r, "created_by")}</td><td>${when(r.ctime)}</td><td>${who(r, "updated_by")}</td><td>${when(r.utime)}</td></tr>`
       )
       .join("")}</tbody></table>`;
@@ -425,4 +453,5 @@ export async function renderServices(app) {
   });
   $("#grid").addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-i]")) run(pickedOrWarn(open))(); });
   paint();
+  run(search)(); // the list opens filled
 }

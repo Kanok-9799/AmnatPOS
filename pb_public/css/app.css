@@ -989,3 +989,22 @@ tr.csel td { background: #cde4ff !important; }
 .pcfg .pcbtns { text-align: right; display: flex; gap: 8px; justify-content: flex-end; }
 .pcfg .okbtn { background: #ffff66; color: #000; border: 1px solid #b8b800; padding: 4px 20px; }
 .pcfg .cancelbtn { background: #ff4433; color: #fff; border: 1px solid #b2190c; padding: 4px 20px; }
+
+/* SabuySoft small Add/Edit window (Product Group, Brand, Service, ...) */
+dialog.ssfdlg { width: min(640px, 96vw); background: #f0f0f0; }
+.ssf { display: flex; flex-direction: column; gap: 4px; }
+.ssf .ssf-r { display: grid; grid-template-columns: 200px 1fr; gap: 8px; align-items: center; margin: 0; }
+.ssf .ssf-r > span { text-align: right; font-size: 13px; }
+.ssf .ssf-r > span.req { color: #e53935; }
+.ssf output.ro { background: #e8e8e8; border: 1px solid #ccc; padding: 2px 6px; color: #080; width: 120px; text-align: right; }
+.ssf input.n { width: 120px; text-align: right; }
+.ssf input.red { color: #d00; }
+.ssf .chk { margin: 0; }
+dialog.ssfdlg .dlg-btns .okbtn { background: #ffff66; color: #000; border: 1px solid #b8b800; }
+dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px solid #b2190c; }
+#grid td.pk { background: #ffd0dc; }
+.pwwin .pctitle { margin: -14px -14px 10px; padding: 6px 12px; background: #fff; border-bottom: 1px solid #ddd; }
+.pwwin .ssf-r { grid-template-columns: 260px 1fr; }
+.pwwin .pcbtns { display: flex; justify-content: space-between; margin-top: 12px; }
+.pwwin .okbtn { background: #fff; border: 1px solid #999; padding: 4px 24px; }
+.pwwin .cancelbtn { background: #fff; color: #000; border: 1px solid #999; padding: 4px 24px; }

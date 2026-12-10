@@ -60,11 +60,15 @@ export async function render(app) {
 
 export async function renderPassword(app) {
   const forced = !!auth.user?.must_change_pw;
-  app.innerHTML = `<h2>เปลี่ยนรหัสผ่าน</h2>${forced ? '<p class="card" style="max-width:420px;background:#fff7d6">เข้าใช้ครั้งแรกในระบบใหม่ กรุณาตั้งรหัสผ่านของตัวเองก่อนใช้งาน</p>' : ""}<form class="card" id="pf" style="max-width:420px">
-    ${forced ? "" : '<label>รหัสผ่านเดิม<input name="oldPassword" type="password" required></label>'}
-    <label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)<input name="password" type="password" minlength="8" required></label>
-    <label>ยืนยันรหัสผ่านใหม่<input name="passwordConfirm" type="password" minlength="8" required></label>
-    <p><button class="p">เปลี่ยนรหัสผ่าน</button></p></form>`;
+  // laid out like SabuySoft's Change Password window (Old / New / Re Type New Password, Save, Cancel); AmnatPOS keeps its 8-character minimum
+  const row = (label, name, attrs) => `<label class="ssf-r"><span>${label}</span><input name="${name}" type="password" ${attrs}></label>`;
+  app.innerHTML = `${forced ? '<p class="card" style="max-width:560px;background:#fff7d6">เข้าใช้ครั้งแรกในระบบใหม่ กรุณาตั้งรหัสผ่านของตัวเองก่อนใช้งาน</p>' : ""}<form class="card pwwin" id="pf" style="max-width:560px">
+    <div class="pctitle">Change Password ( เปลี่ยนรหัสผ่าน )</div><div class="ssf">
+    ${forced ? "" : row("Old Password (รหัสผ่านเดิม)", "oldPassword", "required autofocus")}
+    ${row("New Password (อย่างน้อย 8 ตัวอักษร)", "password", 'minlength="8" required')}
+    ${row("Re Type New Password (พิมพ์ซ้ำ)", "passwordConfirm", 'minlength="8" required')}</div>
+    <p class="pcbtns"><button class="okbtn">💾 <u>S</u>ave</button><button type="button" id="pw_cancel" class="cancelbtn">✖ <u>C</u>ancel</button></p></form>`;
+  $("#pw_cancel").addEventListener("click", () => (forced ? toast("ตั้งรหัสผ่านใหม่ก่อนใช้งาน", "err") : (location.hash = "#/sell")));
   $("#pf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));

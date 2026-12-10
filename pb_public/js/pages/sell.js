@@ -16,6 +16,7 @@ const localDT = (iso) => {
 const DRAFT_KEY = "amnatpos.sell.draft";
 
 export async function render(app) {
+  let deliveries = []; // Data > Domestic Delivery, for Detail 2
   app.className = "full";
   const settings = await getSettings();
   const qs = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -411,7 +412,7 @@ export async function render(app) {
     $("#d2name").value = s.customer_name;
     // Delivery: the customer's own delivery (Data > Customer) is offered and chosen by default
     const dv = s.delivery ?? s.customer?.delivery ?? "";
-    const opts = [...new Set([s.customer?.delivery, dv].filter(Boolean))];
+    const opts = [...new Set([s.customer?.delivery, dv, ...deliveries.map((x) => x.name)].filter(Boolean))];
     $("#delivery").innerHTML = `<option value="">- ไม่ระบุการขนส่ง -</option>` + opts.map((o) => `<option ${o === dv ? "selected" : ""}>${esc(o)}</option>`).join("");
     if (s.salesperson && $("#salesperson").querySelector(`option[value="${s.salesperson}"]`)) $("#salesperson").value = s.salesperson;
   }
@@ -725,6 +726,8 @@ export async function render(app) {
   for (const k of DETAIL) $("#" + k).addEventListener("change", (e) => { s[k] = e.target.value.trim(); saveDraft(); });
   $("#delivery").addEventListener("change", (e) => { s.delivery = e.target.value; saveDraft(); });
   $("#salesperson").addEventListener("change", (e) => { s.salesperson = e.target.value; saveDraft(); });
+  // Delivery (Data > Domestic Delivery): every active one is offered in Detail 2
+  col("deliveries").all({ filter: "active = true", sort: "name", fields: "name" }).then((list) => { deliveries = list; paintDetails(); }).catch(() => {});
   // Officer (พนักงานขาย): staff of the shop, the person logged in by default
   col("users").all({ filter: "active = true", sort: "name", fields: "id,name" }).then((list) => {
     const me = auth.user?.id;

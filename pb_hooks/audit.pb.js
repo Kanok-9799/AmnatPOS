@@ -16,7 +16,7 @@ onRecordCreateRequest((e) => {
     if (!e.record.getString("utime")) e.record.set("utime", e.record.getString("ctime"));
   }
   e.next();
-}, "product_groups", "brands", "product_alerts", "services", "suppliers", "customers", "supplier_contacts", "customer_contacts", "customer_addresses");
+}, "product_groups", "brands", "product_alerts", "services", "suppliers", "customers", "supplier_contacts", "customer_contacts", "customer_addresses", "deliveries", "bfis");
 
 onRecordUpdateRequest((e) => {
   const uid = e.auth && e.auth.collection().name === "users" ? e.auth.id : "";
@@ -28,7 +28,7 @@ onRecordUpdateRequest((e) => {
     e.record.set("utime", new DateTime());
   }
   e.next();
-}, "product_groups", "brands", "product_alerts", "services", "suppliers", "customers", "supplier_contacts", "customer_contacts", "customer_addresses");
+}, "product_groups", "brands", "product_alerts", "services", "suppliers", "customers", "supplier_contacts", "customer_contacts", "customer_addresses", "deliveries", "bfis");
 
 // Set Reorder Point -> branch_stock.reorder_point (per branch) and products.reorder_point (all branches),
 // which the stock page, the product picker and the reorder report read.
