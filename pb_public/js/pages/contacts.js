@@ -16,6 +16,9 @@ const EDIT = "<i>✎</i>";
 const DEL = '<i class="r">✖</i>';
 const soon = (name) => toast(`${name}: ยังไม่ได้ทำ (เฟส 2) วางปุ่มไว้ตำแหน่งเดิมก่อน`);
 const fullAddress = (c) => [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
+const idNo = (n) => (n ? Number(n).toLocaleString("en-US") : "");
+// zero amounts are drawn faint like SabuySoft
+const zn = (v, dec = 2) => `<td class="n${Number(v) ? "" : " z"}">${dec ? fm(v) : Number(v || 0)}</td>`;
 const auditCols = (r) => `<td>${r.active ? "" : "ยกเลิก"}</td><td>${who(r, "created_by")}</td><td>${when(r.ctime)}</td><td>${who(r, "updated_by")}</td><td>${when(r.utime)}</td>`;
 
 const SUPPLIER = {
@@ -36,17 +39,32 @@ const SUPPLIER = {
     return parts;
   },
   // the field behind each column, for sorting by a click on its head
-  sortFields: ["legacy_no", "code", "name", "tax_id", "tel", "mobile", "fax", "credit_days", "address", "rd_branch", "contact", "discount_pct", "advance_cn", "po_limit", "currency", null, "active", "created_by.name", "ctime", "updated_by.name", "utime"],
-  heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "เลขผู้เสียภาษี", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "#เครดิต (วัน)", "ที่อยู่", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#ส่วนลด (%)", "#เงินที่ชำระล่วงหน้า", "#วงเงินสั่งซื้อ", "Currency (สกุลเงิน)", "ชื่อรูป", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
-  row: (c) => `<td class="n">${c.legacy_no || ""}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td>
-    <td class="n">${c.credit_days || 0}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td><td class="n">${fm(c.discount_pct)}</td><td class="n">${fm(c.advance_cn)}</td><td class="n">${fm(c.po_limit)}</td>
+  sortFields: ["legacy_no", "code", "name", "rd_branch", "contact", "credit_days", "discount_pct", "advance_cn", "po_limit", "tel", "mobile", "fax", "tax_id", "address", "currency", null, "active", "created_by.name", "ctime", "updated_by.name", "utime"],
+  heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "#เงินที่ชำระล่วงหน้า", "#วงเงินสั่งซื้อ", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "เลขผู้เสียภาษี", "ที่อยู่", "Currency (สกุลเงิน)", "ชื่อรูป", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
+  row: (c) => `<td class="n">${idNo(c.legacy_no)}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>
+    ${zn(c.credit_days, 0)}${zn(c.discount_pct)}${zn(c.advance_cn)}${zn(c.po_limit)}<td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td><td>${esc(c.tax_id)}</td><td class="addr">${esc(c.address)}</td>
     <td>${esc(c.currency || "บาท")}</td><td></td>${auditCols(c)}`,
-  form: (c) => `<div class="g3">${field("รหัสเจ้าหนี้", "code", c.code)}${field("เลขผู้เสียภาษี", "tax_id", c.tax_id, 'maxlength="13"')}${field("ชื่อสาขาตามกรมสรรพากร", "rd_branch", c.rd_branch)}</div>
-    ${field("ชื่อเจ้าหนี้", "name", c.name, "required autofocus")}${field("ที่อยู่", "address", c.address)}
-    <div class="g3">${field("Default Contact Name (ชื่อผู้ติดต่อ)", "contact", c.contact)}${field("เบอร์โทรศัพท์", "tel", c.tel)}${field("เบอร์มือถือ", "mobile", c.mobile)}</div>
-    <div class="g3">${field("FAX", "fax", c.fax)}${field("เครดิต (วัน)", "credit_days", c.credit_days || 0, 'type="number" min="0"')}${field("ส่วนลด (%)", "discount_pct", c.discount_pct || 0, 'type="number" min="0" max="100" step="any"')}</div>
-    <div class="g3">${field("วงเงินสั่งซื้อ", "po_limit", c.po_limit || 0, 'type="number" min="0" step="any"')}${field("Currency (สกุลเงิน)", "currency", c.currency || "บาท")}<span></span></div>
-    ${field("หมายเหตุ", "comment", c.comment)}`,
+  // Add new Supplier / Edit Supplier like SabuySoft
+  form: (c, isNew, nextId) => `<div class="cf">
+    <label class="r">Supplier ID (ID เจ้าหนี้)</label><output class="cf-id">${esc(String(isNew ? nextId : c.legacy_no || ""))}</output><span></span>
+    <label class="r req">* Name (ชื่อเจ้าหนี้)</label><input name="name" value="${esc(c.name || "")}" required autofocus class="span2">
+    <label class="r">Supplier Code (รหัสเจ้าหนี้)</label><input name="code" value="${esc(c.code || "")}"><span></span>
+    <label class="r">Contact Name (ชื่อผู้ติดต่อ)</label><input name="contact" value="${esc(c.contact || "")}" class="span2">
+    <label class="r">RD Branch (ชื่อสาขาตามกรมสรรพากร)</label><input name="rd_branch" value="${esc(c.rd_branch || "")}"><span></span>
+    <label class="r top">Address (ที่อยู่)</label><textarea name="address" rows="4" class="span2">${esc(c.address || "")}</textarea>
+    <button type="button" class="cf-pic" data-soon="Picture Name">Picture Name (ไฟล์รูปภาพ)</button><div class="cf-picname span2"></div>
+    <div class="cf-sub span3"><div class="cf-l">
+      <label class="r">Tel (เบอร์โทรศัพท์)</label><input name="tel" value="${esc(c.tel || "")}" class="blue">
+      <label class="r">Mobile (เบอร์โทรศัพท์มือถือ)</label><input name="mobile" value="${esc(c.mobile || "")}" class="blue">
+      <label class="r">Fax (เบอร์โทรสาร)</label><input name="fax" value="${esc(c.fax || "")}" class="blue">
+      <label class="r">TaxCode (หมายเลขผู้เสียภาษี)</label><input name="tax_id" value="${esc(c.tax_id || "")}" maxlength="13" class="blue">
+      <label class="r">Credit</label><span class="u"><input name="credit_days" type="number" min="0" value="${c.credit_days || 0}" class="n"> วัน</span>
+      <label class="r">Discount (ส่วนลด)</label><span class="u"><input name="discount_pct" type="number" min="0" max="100" step="any" value="${Number(c.discount_pct || 0).toFixed(2)}" class="n red"> %</span>
+      <label class="r">PO Credit Money (วงเงินสั่งซื้อ)</label><input name="po_limit" type="number" min="0" step="any" value="${Number(c.po_limit || 0).toFixed(2)}" class="n red">
+      <label class="r">Currency (สกุลเงิน)</label><select name="currency">${[...new Set(["บาท", c.currency].filter(Boolean))].map((x) => `<option ${x === (c.currency || "บาท") ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+      ${isNew ? "" : `<label class="r">Status (สถานะ)</label><label class="chk"><input type="checkbox" name="not_use" ${c.active === false ? "checked" : ""}> Not use (ไม่ใช้แล้ว)</label>`}
+    </div><div class="cf-picbox"></div></div>
+  </div>`,
   tabs: [{ key: "contacts", title: "More Contact Name (ชื่อผู้ติดต่อเพิ่มเติม)" }],
   parentField: "supplier",
 };
@@ -80,19 +98,32 @@ const CUSTOMER = {
     return parts;
   },
   // SabuySoft's screenshot shows the columns up to จำกัดวงเงิน; the rest follow the same order as Supplier
-  sortFields: ["legacy_no", "code", "barcode", "name", "address", "tax_id", "tel", "mobile", "fax", "rd_branch", "contact", "email", "credit_days", "discount_pct", "credit_limit", "price_level", "advance_cn", "comment", "active", "created_by.name", "ctime", "updated_by.name", "utime"],
-  heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "Tel (เบอร์โทรศัพท์)", "Mobile (เบอร์มือถือ)", "FAX", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "EMail", "#Credit (วัน)", "#ส่วนลด (%)", "#จำกัดวงเงิน", "#ราคาขาย (ระดับ)", "#เงินที่ชำระล่วงหน้า", "Comment", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
-  row: (c) => `<td class="n">${c.legacy_no || ""}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td class="addr">${esc(fullAddress(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td>
-    <td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td><td>${esc(c.email)}</td><td class="n">${c.credit_days || 0}</td><td class="n">${fm(c.discount_pct)}</td><td class="n">${fm(c.credit_limit)}</td><td class="n">${c.price_level || 1}</td><td class="n">${fm(c.advance_cn)}</td>
+  sortFields: ["legacy_no", "code", "barcode", "name", "mobile", "tel", "address", "tax_id", "rd_branch", "contact", "email", "fax", "credit_days", "discount_pct", "credit_limit", "price_level", "advance_cn", "comment", "active", "created_by.name", "ctime", "updated_by.name", "utime"],
+  heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Mobile (เบอร์มือถือ)", "Tel (เบอร์โทรศัพท์)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "EMail", "FAX", "#Credit (วัน)", "#ส่วนลด (%)", "#จำกัดวงเงิน", "#ราคาขาย (ระดับ)", "#เงินที่ชำระล่วงหน้า", "Comment", "Status", "Create Officer", "Create Time", "Update Officer", "Update Time"],
+  row: (c) => `<td class="n">${idNo(c.legacy_no)}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(fullAddress(c))}</td><td>${esc(c.tax_id)}</td>
+    <td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td><td>${esc(c.email)}</td><td>${esc(c.fax)}</td>${zn(c.credit_days, 0)}${zn(c.discount_pct)}${zn(c.credit_limit)}<td class="n">${c.price_level || 1}</td>${zn(c.advance_cn)}
     <td>${esc(c.comment)}</td>${auditCols(c)}`,
-  form: (c) => `<div class="g3">${field("รหัสลูกค้า", "code", c.code)}${field("Barcode", "barcode", c.barcode)}${field("Tax Code (เลขผู้เสียภาษี)", "tax_id", c.tax_id, 'maxlength="13"')}</div>
-    <div class="g2">${field("Name (ชื่อลูกค้า)", "name", c.name, "required autofocus")}${field("ชื่อสาขาตามกรมสรรพากร (สำนักงานใหญ่/00001)", "rd_branch", c.rd_branch)}</div>
-    ${field("ที่อยู่", "address", c.address)}
-    <div class="g3">${field("ตำบล/แขวง", "sub_district", c.sub_district)}${field("อำเภอ/เขต", "district", c.district)}${field("จังหวัด", "province", c.province)}</div>
-    <div class="g3">${field("รหัสไปรษณีย์", "zipcode", c.zipcode)}${field("Tel (เบอร์โทรศัพท์)", "tel", c.tel)}${field("Mobile (เบอร์มือถือ)", "mobile", c.mobile)}</div>
-    <div class="g3">${field("FAX", "fax", c.fax)}${field("Default Contact Name (ชื่อผู้ติดต่อ)", "contact", c.contact)}${field("EMail", "email", c.email, 'type="email"')}</div>
-    <div class="g4">${field("Credit (วัน)", "credit_days", c.credit_days || 0, 'type="number" min="0"')}${field("จำกัดวงเงิน", "credit_limit", c.credit_limit || 0, 'type="number" min="0" step="any"')}${field("ส่วนลด (%)", "discount_pct", c.discount_pct || 0, 'type="number" min="0" max="100" step="any"')}${select("ราคาขาย (ระดับสมาชิก)", "price_level", [1, 2, 3, 4, 5].map((n) => [n, "ราคาขาย " + n]), c.price_level || 1)}</div>
-    ${field("Comment", "comment", c.comment)}`,
+  // Add new Customer / Edit Customer like SabuySoft (tab Detail 1; Detail 2 is waiting for its screenshot)
+  form: (c, isNew, nextId) => `<div class="cf-tabs"><button type="button" class="on">Detail 1</button><button type="button" data-soon="Detail 2">Detail 2</button></div><div class="cf cust">
+    <label class="r req">* Name (ชื่อลูกค้า)</label><input name="name" value="${esc(c.name || "")}" required autofocus class="span3"><span class="cf-idl">ID <output class="cf-id">${esc(String(isNew ? nextId : c.legacy_no || ""))}</output></span>
+    <label class="r">Customer Code (รหัสลูกค้า)</label><input name="code" value="${esc(c.code || "")}"><span class="cf-two"><label class="r">Barcode</label><input name="barcode" value="${esc(c.barcode || "")}"></span><span class="cf-two span2"><label class="r">EMail</label><input name="email" type="email" value="${esc(c.email || "")}"></span>
+    <label class="r">Default Contact Name (ชื่อผู้ติดต่อ)</label><input name="contact" value="${esc(c.contact || "")}"><label class="r span1">RD Branch (ชื่อสาขาตามกรมสรรพากร)</label><input name="rd_branch" value="${esc(c.rd_branch || "")}" class="span2">
+    <label class="r top">Full Address (ที่อยู่แบบเต็ม)</label><textarea name="address" rows="2" class="span4">${esc(fullAddress(c))}</textarea>
+    <button type="button" class="cf-pic pink" data-soon="Picture Name">Picture Name (ไฟล์รูปภาพ)</button><div class="cf-picname span4"></div>
+    <div class="cf-sub span5"><div class="cf-l2">
+      <label class="r">Delivery (การขนส่ง - ในประเทศ)</label><select name="delivery" class="span3"><option value="">ไม่ระบุการขนส่ง</option>${c.delivery ? `<option selected>${esc(c.delivery)}</option>` : ""}</select>
+      <label class="r">Tel (เบอร์โทรศัพท์)</label><input name="tel" value="${esc(c.tel || "")}"><label class="r">Mobile (มือถือ)</label><input name="mobile" value="${esc(c.mobile || "")}">
+      <label class="r">Fax</label><input name="fax" value="${esc(c.fax || "")}"><label class="r">Tax (เลขผู้เสียภาษี)</label><input name="tax_id" value="${esc(c.tax_id || "")}" maxlength="13">
+      <label class="r">Birthday (วันเกิด) <input type="checkbox" id="cf_bd" ${c.birthday ? "checked" : ""}></label><input type="date" name="birthday" value="${esc((c.birthday || "").slice(0, 10))}" ${c.birthday ? "" : "disabled"}><span></span><span></span>
+      <label class="r">Price Type (ช่องราคาขาย)</label><select name="price_level">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === (c.price_level || 1) ? "selected" : ""}>ราคาขาย ${n}</option>`).join("")}</select><span></span><button type="button" class="cf-exp" data-soon="ตั้งค่าวันหมดอายุตามระดับสมาชิก">ตั้งค่าวันหมดอายุตามระดับสมาชิก</button>
+      <label class="r">Level (ระดับสมาชิก)</label><select name="member_level"><option value="">ไม่เป็นสมาชิก</option>${c.member_level ? `<option selected>${esc(c.member_level)}</option>` : ""}</select><label class="r">Member Expire</label><input type="date" name="member_expire" value="${esc((c.member_expire || "").slice(0, 10))}">
+      <label class="r">Bill Discount (ส่วนลดท้ายบิล)</label><span class="u"><input name="discount_pct" type="number" min="0" max="100" step="any" value="${Number(c.discount_pct || 0).toFixed(2)}" class="n red"> %</span><label class="r">Credit</label><span class="u"><input name="credit_days" type="number" min="0" value="${c.credit_days || 0}" class="n"> วัน</span>
+      <label class="r">Limit Credit Money (จำกัดวงเงินเครดิต) <input type="checkbox" name="limit_credit" id="cf_lc" ${c.limit_credit || c.credit_limit > 0 ? "checked" : ""}></label><input name="credit_limit" type="number" min="0" step="any" value="${Number(c.credit_limit || 0).toFixed(2)}" class="n" ${c.limit_credit || c.credit_limit > 0 ? "" : "disabled"}><span></span><span></span>
+    </div><div class="cf-picbox"></div></div>
+    <label class="r top">Comment (หมายเหตุ)</label><textarea name="comment" rows="5" class="span4">${esc(c.comment || "")}</textarea>
+    <label class="chk cf-emp"><input type="checkbox" name="employee" ${c.employee ? "checked" : ""}> Employee (เป็นลูกจ้างของบริษัท)</label>
+    ${isNew ? "" : `<label class="r">Status (สถานะ)</label><label class="chk span3"><input type="checkbox" name="not_use" ${c.active === false ? "checked" : ""}> Not use (ไม่ใช้แล้ว)</label>`}
+  </div>`,
   tabs: [
     { key: "addr", title: "Shipping Address (สถานที่จัดส่ง)" },
     { key: "contacts", title: "More Contact Name (ชื่อผู้ติดต่อเพิ่มเติม)" },
@@ -187,18 +218,36 @@ async function contactWindow(app, d) {
     if (!guard()) return;
     const isNew = !c;
     c = c || { active: true };
+    const last = isNew ? await col(d.collection).list({ sort: "-legacy_no", perPage: 1, skipTotal: 1, fields: "legacy_no" }) : null;
+    const nextId = (last?.items[0]?.legacy_no || 0) + 1;
     const data = await dialog({
-      title: `${isNew ? "Add (เพิ่ม" : "Edit (แก้ไข"}${d.noun})`,
+      title: isCust ? (isNew ? "เพิ่มรายการลูกค้า ( Add new Customer )" : "แก้ไขรายการลูกค้า ( Edit Customer )") : isNew ? "เพิ่มรายการเจ้าหนี้ ( Add new Supplier )" : "แก้ไขรายการเจ้าหนี้ ( Edit Supplier )",
       wide: true,
-      body: `<div class="dform" style="display:grid;gap:10px">${d.form(c)}</div>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
+      body: `<div class="dform">${d.form(c, isNew, nextId)}</div>`,
+      buttons: [{ label: isNew ? "✔ OK (เพิ่ม)" : "✔ OK (แก้ไข)", cls: "p pe-ok", submit: true }, { label: isNew && isCust ? "✖ Close" : "✖ Cancel", value: null, cls: "pe-close" }],
+      onOpen(dlg) {
+        dlg.classList.add("cfdlg", isCust ? "cust" : "sup");
+        dlg.querySelectorAll("[data-soon]").forEach((b) => b.addEventListener("click", () => soon(b.dataset.soon)));
+        const bd = dlg.querySelector("#cf_bd");
+        bd?.addEventListener("change", () => (dlg.querySelector("[name=birthday]").disabled = !bd.checked));
+        const lc = dlg.querySelector("#cf_lc");
+        lc?.addEventListener("change", () => (dlg.querySelector("[name=credit_limit]").disabled = !lc.checked));
+        dlg.querySelectorAll("input.n").forEach((i) => i.addEventListener("focus", () => i.select()));
+      },
       onSubmit: (dlg) => formData(dlg.querySelector(".dform")),
     });
     if (!data) return;
     if (data.price_level !== undefined) data.price_level = Number(data.price_level);
+    if ("not_use" in data) { data.active = !data.not_use; delete data.not_use; }
+    if (isCust) {
+      // one Full Address box like SabuySoft: the old split parts are folded into it
+      Object.assign(data, { sub_district: "", district: "", province: "", zipcode: "" });
+      if (!data.limit_credit) data.credit_limit = 0;
+      data.birthday = data.birthday || "";
+      data.member_expire = data.member_expire || "";
+    }
     if (isNew) {
-      const last = await col(d.collection).list({ sort: "-legacy_no", perPage: 1, skipTotal: 1 });
-      const rec = await col(d.collection).create({ ...data, active: true, legacy_no: (last.items[0]?.legacy_no || 0) + 1 });
+      const rec = await col(d.collection).create({ ...data, active: true, legacy_no: nextId });
       $("#f_name").value = rec.name;
     } else await col(d.collection).update(c.id, data);
     toast("บันทึกแล้ว");
@@ -324,6 +373,8 @@ async function contactWindow(app, d) {
   document.addEventListener("keydown", onKey);
   paint();
   paintTab();
+  // like SabuySoft: the list is filled as soon as the window opens (first page, sorted by name)
+  search().catch((e) => toast(e.message, "err"));
   return () => document.removeEventListener("keydown", onKey);
 }
 

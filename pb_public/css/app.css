@@ -916,3 +916,42 @@ dialog.pedlg { width: min(1260px, 98vw); background: #e0ffff; padding: 0; }
 .prod.ss #pgrid td.vol { background: #ffffc0; }
 .prod.ss #pgrid tr.sel td { background: #c8d4e6; color: inherit; }
 .prod.ss .uname { color: #1b2fb3; font-weight: 400; font-size: 17px; margin-left: 40px; }
+
+/* Supplier / Customer Add & Edit like SabuySoft (cf = contact form) */
+.contact #grid td.z { color: #ccc; }
+dialog.cfdlg { width: min(1260px, 98vw); padding: 0; background: #ffe4c4; }
+dialog.cfdlg.sup { width: min(900px, 96vw); }
+.cfdlg form > h3 { background: #fdecec; margin: 0; padding: 6px 12px; font-weight: 400; font-size: 15px; }
+.cfdlg .dlg-body { margin: 0; padding: 8px 12px 0; overflow-x: hidden; }
+.cfdlg .dlg-btns { padding: 8px 12px 10px; }
+.cfdlg.cust .dform { background: #e0ffff; }
+.cf { display: grid; grid-template-columns: 260px minmax(0,1fr) minmax(0,1fr); gap: 5px 10px; align-items: center; font-size: 14px; }
+.cf.cust { grid-template-columns: 270px repeat(3, minmax(0,1fr)) 150px; background: #aeeef2; padding: 8px; }
+.cf .r { text-align: right; margin: 0; white-space: nowrap; font-size: 13px; }
+.cf .r.top { align-self: start; }
+.cf .req { color: #e53935; }
+.cf input, .cf select, .cf textarea { padding: 2px 6px; font-size: 14px; }
+.cf .span1 { grid-column: span 1; } .cf .span2 { grid-column: span 2; } .cf .span3 { grid-column: span 3; } .cf .span4 { grid-column: span 4; }
+.cf-id { display: inline-block; min-width: 100px; text-align: right; background: #f2f2f2; border: 1px solid #aaa; padding: 2px 8px; color: var(--green); }
+.cf-idl { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.cf-two { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; }
+.cf-pic { background: #e6e6fa; border: 1px solid #aab; padding: 3px 8px; }
+.cf-pic.pink { background: #ee82ee; }
+.cf-picname { border: 1px solid #ccc; min-height: 50px; background: rgba(255,255,255,.3); }
+.cf.cust .cf-picname { min-height: 24px; }
+.cf-sub { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; }
+.cf-l { display: grid; grid-template-columns: 250px 220px; gap: 5px 10px; align-items: center; }
+.cf-l2 { display: grid; grid-template-columns: 260px minmax(0,1fr) 120px minmax(0,1fr); gap: 5px 10px; align-items: center; }
+.cf-picbox { border: 1px solid #999; min-height: 200px; }
+.cf .u { display: flex; gap: 6px; align-items: center; } .cf .u input { width: 130px; }
+.cf input.n { text-align: right; } .cf .red { color: #e53935; } .cf .blue { color: #1b2fb3; }
+.cf-exp { background: #ffff66; border: 1px solid #c9b800; font-size: 12px; }
+.cf-emp { grid-column: 1; align-self: end; }
+.cf-tabs { display: flex; gap: 2px; } .cf-tabs button { background: transparent; border: 1px solid #bbb; border-bottom: 0; padding: 3px 8px; } .cf-tabs button.on { background: #aeeef2; }
+.cf .span5 { grid-column: 1 / -1; }
+.cf-l2 { grid-template-columns: 300px minmax(0,1fr) 120px minmax(0,1fr); }
+.cf-exp { white-space: normal; line-height: 1.2; }
+.cfdlg .dlg-btns button.pe-ok { background: #ffff33; color: #000; border: 1px solid #b3a900; min-width: 140px; font-weight: 700; }
+.cfdlg .dlg-btns button.pe-close { background: #f44336; color: #fff; border: 1px solid #b71c1c; min-width: 130px; }
+.cf label.r { display: block; }
+.cf label.r input[type="checkbox"] { display: inline-block; width: auto; margin: 0 0 0 6px; vertical-align: middle; }
