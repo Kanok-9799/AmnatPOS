@@ -6,6 +6,10 @@ import { $, $$, esc, fm, thDate, dialog, toast, confirmBox } from "../ui.js";
 import { branches } from "../branch.js";
 import { pagerHtml, makePager } from "../paging.js";
 
+// status light: green = in use, yellow = waiting for approval, grey = not used any more
+const dot = (k) => `<i class="odot ${k}"></i>`;
+const light = (u) => (u.pending ? dot("wait") : u.active ? dot("on") : dot("off"));
+
 const STATUS = [["1", "ดูเฉพาะที่ใช้อยู่"], ["0", "ดูเฉพาะที่ยกเลิก"], ["p", "รออนุมัติ (สมัครเอง)"], ["", "ดูทั้งหมด"]];
 const ROLES = [["cashier", "พนักงานขาย"], ["manager", "ผู้จัดการ"], ["admin", "ผู้ดูแลระบบ"]];
 const SEX = { male: "ชาย", female: "หญิง" };
@@ -27,7 +31,7 @@ export async function render(app) {
     </div>
     <div class="obody">
       <div class="ocol">
-        <div class="cap"><span>Officer Detail (รายการพนักงาน)</span>${pagerHtml("opager")}<span id="cnt">0 รายการ</span></div>
+        <div class="cap"><span>Officer Detail (รายการพนักงาน) <span class="olegend">${dot("on")} ใช้งาน ${dot("wait")} รออนุมัติ ${dot("off")} ยกเลิก</span></span>${pagerHtml("opager")}<span id="cnt">0 รายการ</span></div>
         <div class="grid" id="grid"></div>
       </div>
       <div class="ocol">
@@ -73,10 +77,10 @@ export async function render(app) {
     $("#pic").innerHTML = img ? `<img src="${img}" alt="">` : "";
   };
   const paint = () => {
-    const H = ["ID", "รหัสพนักงาน", "Barcode", "เพศ", "ชื่อพนักงาน", "ตำแหน่ง", "เลขบัตรประชาชน", "#เงินเดือน", "เบอร์โทรศัพท์", "เบอร์มือถือ", "ที่อยู่", "ชื่อรูป", "Status", "ชื่อผู้ใช้ (login)", "อีเมล", "ระดับผู้ใช้", "Create Officer", "Create Time"];
+    const H = ["●", "ID", "รหัสพนักงาน", "Barcode", "เพศ", "ชื่อพนักงาน", "ตำแหน่ง", "เลขบัตรประชาชน", "#เงินเดือน", "เบอร์โทรศัพท์", "เบอร์มือถือ", "ที่อยู่", "ชื่อรูป", "Status", "ชื่อผู้ใช้ (login)", "อีเมล", "ระดับผู้ใช้", "Create Officer", "Create Time"];
     $("#grid").innerHTML = `<table><thead><tr>${H.map(head).join("")}</tr></thead><tbody>${items
       .map(
-        (u, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${u.active && !u.pending ? "" : "void"}"><td class="n">${u.legacy_no || ""}</td><td>${esc(u.code || "")}</td><td>${esc(u.barcode || "")}</td><td class="c">${esc(SEX[u.sex] || "")}</td><td class="nm">${esc(u.name || "")}</td><td>${esc(u.position || "")}</td><td>${esc(u.people_id || "")}</td><td class="n">${fm(u.salary || 0)}</td><td>${esc(u.tel || "")}</td><td>${esc(u.mobile || "")}</td><td class="addr">${esc(u.address || "")}</td><td>${esc(u.picture || "")}</td><td>${u.pending ? '<span class="tag void">รออนุมัติ</span>' : u.active ? "" : "ยกเลิก"}</td><td>${esc(u.username || "")}${u.must_change_pw ? ' <span class="tag">ยังไม่ได้ตั้งรหัสเอง</span>' : ""}</td><td>${esc(u.email || "")}</td><td>${esc(roleName(u.role))}</td><td>${esc(u.created_by_name || "")}</td><td>${thDate(u.created, false)}</td></tr>`
+        (u, i) => `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${u.active && !u.pending ? "" : "void"}"><td class="c">${light(u)}</td><td class="n">${u.legacy_no || ""}</td><td>${esc(u.code || "")}</td><td>${esc(u.barcode || "")}</td><td class="c">${esc(SEX[u.sex] || "")}</td><td class="nm">${esc(u.name || "")}</td><td>${esc(u.position || "")}</td><td>${esc(u.people_id || "")}</td><td class="n">${fm(u.salary || 0)}</td><td>${esc(u.tel || "")}</td><td>${esc(u.mobile || "")}</td><td class="addr">${esc(u.address || "")}</td><td>${esc(u.picture || "")}</td><td>${u.pending ? '<span class="tag void">รออนุมัติ</span>' : u.active ? "" : "ยกเลิก"}</td><td>${esc(u.username || "")}${u.must_change_pw ? ' <span class="tag">ยังไม่ได้ตั้งรหัสเอง</span>' : ""}</td><td>${esc(u.email || "")}</td><td>${esc(roleName(u.role))}</td><td>${esc(u.created_by_name || "")}</td><td>${thDate(u.created, false)}</td></tr>`
       )
       .join("")}</tbody></table>`;
     paintBranches();
