@@ -323,46 +323,14 @@ export async function render(app) {
   async function editUnit(u) {
     const p = cur();
     if (!p) return toast("เลือกสินค้าก่อน", "err");
-    if (!auth.can("ManageProductUnit")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
-    const isNew = !u;
-    u = u || { factor: 1 };
-    const num = (label, name, v) => field(label, name, v ?? 0, 'type="number" step="any" min="0"');
-    const ok = await dialog({
-      title: `${isNew ? "เพิ่มหน่วย" : "แก้ไขหน่วย"}: ${p.name}`,
-      wide: true,
-      body: `<div class="g3">${field("หน่วยใหญ่", "name", u.name, 'list="unitlist" required autofocus')}${field("Barcode หน่วย", "barcode", u.barcode)}${num(`จน.หน่วยเล็ก (${p.unit}) / หน่วยใหญ่`, "factor", u.factor)}</div>
-        <div class="g3">${field("หน่วยกลาง", "m_unit", u.m_unit, 'list="unitlist"')}${num("จน.หน่วยกลาง / หน่วยใหญ่", "m_per_l", u.m_per_l)}<span></span></div>
-        <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n, u["price" + n])).join("")}</div>
-        <div class="g5">${num("ราคาขายต่ำสุด", "min_price", u.min_price)}${NUMS.map((n) => num(`จำนวนที่ได้ราคา ${n}`, "num_price" + n, u["num_price" + n])).join("")}</div>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],
-      async onSubmit(dlg) {
-        const d = formData(dlg.querySelector(".dlg-body"));
-        if (!(Number(d.factor) > 0)) { toast("จน.หน่วยเล็ก/หน่วยใหญ่ ต้องมากกว่า 0", "err"); return false; }
-        d.product = p.id;
-        if (isNew) await col("product_units").create(d);
-        else await col("product_units").update(u.id, d);
-        addUnitName(d.name);
-      },
-    });
-    if (ok) await loadDetail();
+    if (await unitDialog(p, u)) await loadDetail();
   }
   async function delUnit() {
-    const u = unitsOf[usel];
-    if (!u) return toast("เลือกหน่วยที่จะลบก่อน", "err");
-    if (!auth.can("ManageProductUnit")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
-    if (!(await confirmBox(`ลบหน่วย ${u.name} ของ ${cur().name}?`, "ลบ"))) return;
-    await col("product_units").remove(u.id);
-    await loadDetail();
+    if (await deleteUnit(cur(), unitsOf[usel])) await loadDetail();
   }
   // ใช้บ่อย: the unit offered first; only one per product
   async function toggleDefault() {
-    const u = unitsOf[usel];
-    if (!u) return toast("เลือกหน่วยก่อน", "err");
-    if (!auth.can("ManageProductUnit")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
-    const on = !u.use_default;
-    for (const x of unitsOf) if (x.use_default && x.id !== u.id && on) await col("product_units").update(x.id, { use_default: false });
-    await col("product_units").update(u.id, { use_default: on });
-    await loadDetail();
+    if (await setDefaultUnit(unitsOf, unitsOf[usel])) await loadDetail();
   }
 
   // ---------- product buttons ----------
@@ -385,12 +353,7 @@ export async function render(app) {
   $("#b_del").addEventListener("click", async () => {
     const p = need();
     if (!p) return;
-    if (!auth.can("CancelProduct")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
-    if (!p.active) return toast("สินค้านี้ยกเลิกไปแล้ว");
-    if (!(await confirmBox(`ยกเลิกสินค้า ${p.name}? (ไม่ลบประวัติ ขายไม่ได้อีก เปิดใช้คืนได้ที่ Edit)`, "ยกเลิกสินค้า"))) return;
-    await col("products").update(p.id, { active: false });
-    toast("ยกเลิกสินค้าแล้ว");
-    await search();
+    if (await cancelProduct(p)) await search();
   });
   $("#b_search").addEventListener("click", () => search().catch((e) => toast(e.message, "err")));
   $("#b_pdup")?.addEventListener("click", async () => {
@@ -465,7 +428,57 @@ export async function render(app) {
 }
 
 // the product's own fields (its extra units are edited in Unit Detail)
-async function editProduct(p, { groups, brands, suppliers, clone }) {
+// ---------- unit dialogs, also used by the Select Product window of the sell screen (pick.js) ----------
+export async function unitDialog(p, u) {
+  if (!auth.can("ManageProductUnit")) { toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"); return false; }
+  const isNew = !u;
+  u = u || { factor: 1 };
+  const num = (label, name, v) => field(label, name, v ?? 0, 'type="number" step="any" min="0"');
+  const ok = await dialog({
+    title: `${isNew ? "เพิ่มหน่วย" : "แก้ไขหน่วย"}: ${p.name}`,
+    wide: true,
+    body: `<div class="g3">${field("หน่วยใหญ่", "name", u.name, 'list="unitlist" required autofocus')}${field("Barcode หน่วย", "barcode", u.barcode)}${num(`จน.หน่วยเล็ก (${p.unit}) / หน่วยใหญ่`, "factor", u.factor)}</div>
+      <div class="g3">${field("หน่วยกลาง", "m_unit", u.m_unit, 'list="unitlist"')}${num("จน.หน่วยกลาง / หน่วยใหญ่", "m_per_l", u.m_per_l)}<span></span></div>
+      <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n, u["price" + n])).join("")}</div>
+      <div class="g5">${num("ราคาขายต่ำสุด", "min_price", u.min_price)}${NUMS.map((n) => num(`จำนวนที่ได้ราคา ${n}`, "num_price" + n, u["num_price" + n])).join("")}</div>`,
+    buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],
+    async onSubmit(dlg) {
+      const d = formData(dlg.querySelector(".dlg-body"));
+      if (!(Number(d.factor) > 0)) { toast("จน.หน่วยเล็ก/หน่วยใหญ่ ต้องมากกว่า 0", "err"); return false; }
+      d.product = p.id;
+      if (isNew) await col("product_units").create(d);
+      else await col("product_units").update(u.id, d);
+      addUnitName(d.name);
+    },
+  });
+  return !!ok;
+}
+export async function deleteUnit(p, u) {
+  if (!u) { toast("เลือกหน่วยที่จะลบก่อน", "err"); return false; }
+  if (!auth.can("ManageProductUnit")) { toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"); return false; }
+  if (!(await confirmBox(`ลบหน่วย ${u.name} ของ ${p.name}?`, "ลบ"))) return false;
+  await col("product_units").remove(u.id);
+  return true;
+}
+export async function setDefaultUnit(units, u) {
+  if (!u) { toast("เลือกหน่วยก่อน", "err"); return false; }
+  if (!auth.can("ManageProductUnit")) { toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"); return false; }
+  const on = !u.use_default;
+  for (const x of units) if (x.use_default && x.id !== u.id && on) await col("product_units").update(x.id, { use_default: false });
+  await col("product_units").update(u.id, { use_default: on });
+  return true;
+}
+// Delete (ยกเลิก) a product: kept with its history, can't be sold any more
+export async function cancelProduct(p) {
+  if (!auth.can("CancelProduct")) { toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"); return false; }
+  if (!p.active) { toast("สินค้านี้ยกเลิกไปแล้ว"); return false; }
+  if (!(await confirmBox(`ยกเลิกสินค้า ${p.name}? (ไม่ลบประวัติ ขายไม่ได้อีก เปิดใช้คืนได้ที่ Edit)`, "ยกเลิกสินค้า"))) return false;
+  await col("products").update(p.id, { active: false });
+  toast("ยกเลิกสินค้าแล้ว");
+  return true;
+}
+
+export async function editProduct(p, { groups, brands, suppliers, clone }) {
   const isNew = !p || clone;
   const mgr = auth.can(isNew ? "AddProduct" : "EditProduct");
   p = p || { active: true, vat: true, allow_decimal: false, unit: "ชิ้น" };

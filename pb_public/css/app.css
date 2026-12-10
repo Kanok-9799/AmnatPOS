@@ -804,3 +804,30 @@ th.csort { cursor: pointer; user-select: none; } th.csort:hover { background: #d
 .login .remember input { width: auto; }
 .pickpg { display: flex; gap: 4px; align-items: center; justify-content: flex-end; margin-top: 6px; font-size: 14px; }
 .pickpg button { padding: 2px 8px; }
+/* Select Product / Select Service windows (SabuySoft) */
+dialog.selpdlg { width: min(1500px, 98vw); max-height: 96vh; background: #e9d9a6; }
+dialog.selsdlg { width: min(1300px, 98vw); background: #9fd4d4; }
+.selp { display: grid; gap: 4px; font-size: 14px; }
+.selp .sprow { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.selp .sprow label { display: flex; flex-direction: column; font-size: 13px; flex: 1 1 110px; margin: 0; }
+.selp .sprow label.w2 { flex: 2 1 200px; } .selp .sprow label.w3 { flex: 3 1 240px; }
+.selp .sprow label.chk { flex: 0 0 auto; flex-direction: row; gap: 4px; align-items: center; }
+.selp .sprow label.chk input { width: auto; }
+.selp input, .selp select { padding: 3px 6px; font-size: 14px; }
+.selp .spcap { display: flex; justify-content: space-between; }
+.selp .sgrid { max-height: 42vh; min-height: 240px; background: #fff; border: 1px solid #b9a26a; overflow: auto; }
+.selsdlg .selp .sgrid { max-height: 58vh; min-height: 360px; border-color: #5aa; }
+.selp table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.selp th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; position: sticky; top: 0; border-right: 1px solid #d0d7e0; z-index: 1; }
+.selp td { padding: 2px 6px; white-space: nowrap; border-right: 1px solid #eee; }
+.selp tr.sel td { background: #c9d3e0; }
+.selp .spbtns { display: flex; gap: 4px; } .selp .spbtns .sp { flex: 1; }
+.selp .ic { background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; padding: 4px 12px; }
+.selp .ic i { font-style: normal; font-weight: 900; color: #2a6ad0; } .selp .ic i.g { color: #1a9a1a; } .selp .ic i.r { color: #e0301e; }
+.selp .splow { display: grid; grid-template-columns: 260px 1fr; gap: 8px; }
+.selp .sppic { background: #f4ecd0; border: 1px solid #b9a26a; min-height: 150px; display: flex; align-items: center; justify-content: center; }
+.selp .sppic img { max-width: 100%; max-height: 180px; }
+.selp .ugrid { background: #fff; border: 1px solid #b9a26a; height: 130px; overflow: auto; }
+.selp .pickpg { margin-top: 0; }
+.selpdlg .dlg-btns { justify-content: flex-start; }
+.selpdlg .dlg-btns button.p { background: #ffff66; color: #222; border: 1px solid #c8c800; }

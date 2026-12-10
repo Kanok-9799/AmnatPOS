@@ -2,7 +2,7 @@
 // yellow Auto Input for barcode/name, F3 qty, F4 customer, F7 hot products, F8 line discount %, F9 save.
 import { api, auth, col, q } from "../api.js";
 import { $, $$, esc, fm, fq, r2, dialog, confirmBox, toast, select, VAT_TYPES, PAY_METHODS } from "../ui.js";
-import { findByCode, loadUnits, pickProduct, pickContact } from "../pick.js";
+import { findByCode, loadUnits, pickProduct, pickContact, pickService } from "../pick.js";
 import { getSettings, printSale, paper } from "../print.js";
 import { branches, workBranch, branchQty } from "../branch.js";
 
@@ -474,30 +474,15 @@ export async function render(app) {
 
   // Add Service: pick from Data > Service (บริการ), price by the bill's price level; the amount can be changed
   async function addText() {
-    const svcs = await col("services").all({ filter: "active = true", sort: "legacy_id,name" }).catch(() => []);
+    // Select Service like SabuySoft; the price follows the bill's price level and can be changed in the grid
+    const v = await pickService();
+    if (!v) return autoEl.focus();
     const lvl = s.price_level || 1;
-    const r = await dialog({
-      title: "Add Service (เพิ่มบริการ)",
-      body: `<label>บริการ<select name="svc"><option value="">- พิมพ์เอง -</option>${svcs.map((v, i) => `<option value="${i}">${esc(v.name)}${v["price" + lvl] ? ` (${fm(v["price" + lvl])})` : ""}</option>`).join("")}</select></label>
-        <label>รายการ<input name="name" required autofocus></label><div class="g2"><label>จำนวนเงิน<input name="price" type="number" step="any" min="0" required></label><label class="chk" style="align-self:end"><input name="vat" type="checkbox" checked> คิด VAT</label></div>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "เพิ่ม", value: "ok", cls: "p", submit: true }],
-      onOpen(dlg) {
-        $("[name=svc]", dlg).addEventListener("change", (e) => {
-          const v = svcs[e.target.value];
-          if (!v) return;
-          $("[name=name]", dlg).value = v.name;
-          $("[name=price]", dlg).value = v["price" + lvl] || "";
-          $("[name=price]", dlg).focus();
-        });
-      },
-      onSubmit: (dlg) => ({ name: $("[name=name]", dlg).value.trim(), price: Number($("[name=price]", dlg).value), vat: $("[name=vat]", dlg).checked }),
-    });
-    if (r) {
-      s.lines.push({ kind: "text", name: r.name, unit: "", qty: 1, price: r.price, disc_pct: 0, vat: r.vat, note: "" });
-      selIdx = s.lines.length - 1;
-      status(`เพิ่มบริการ ->${r.name} ${fm(r.price)}`);
-      paintRows();
-    }
+    const price = v["price" + lvl] || v.price1 || 0;
+    s.lines.push({ kind: "text", name: v.name, unit: "", qty: 1, price, disc_pct: 0, vat: true, note: "" });
+    selIdx = s.lines.length - 1;
+    status(`เพิ่มบริการ ->${v.name} ${fm(price)}`);
+    paintRows();
   }
 
   async function save() {

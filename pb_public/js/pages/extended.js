@@ -318,6 +318,43 @@ export async function renderReorder(app) {
 
 // ---------- Service (บริการ) ----------
 // Service lines for the sell page's Add Service (ค่าขนส่ง, ค่ารถ, ค่าบริการติดตั้ง ...)
+// Add / Edit a service: also used by the Select Service window of the sell screen (pick.js). Returns the record.
+export async function serviceDialog(r, groups) {
+  if (!(auth.can("AddService") || auth.can("EditCancelService"))) { toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"); return null; }
+  groups = groups || (await col("product_groups").all({ sort: "name" }));
+  const isNew = !r;
+  r = r || { active: true };
+  const num = (label, name) => field(label, name, r[name] ?? 0, 'type="number" step="any"');
+  const data = await dialog({
+    title: isNew ? "Add (เพิ่มบริการ)" : "Edit (แก้ไขบริการ)",
+    wide: true,
+    body: `${field("ชื่อบริการ", "name", r.name, "required autofocus")}
+      <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n)).join("")}</div>
+      <div class="g2">${select("กลุ่มสินค้า", "group", [["", "ไม่ระบุกลุ่มสินค้า"], ...groups.filter((g) => g.active || g.id === r.group).map((g) => [g.id, g.name])], r.group || "")}
+      <label class="chk" style="align-self:end"><input type="checkbox" name="hot" ${r.hot ? "checked" : ""}> Hot Product</label></div>`,
+    buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
+    onSubmit: (dlg) => ({
+      name: $("[name=name]", dlg).value.trim(),
+      ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => ["price" + n, Number($(`[name=price${n}]`, dlg).value) || 0])),
+      group: $("[name=group]", dlg).value,
+      hot: $("[name=hot]", dlg).checked,
+    }),
+  });
+  if (!data) return null;
+  if (isNew) {
+    const last = await col("services").list({ sort: "-legacy_id", perPage: 1, skipTotal: 1 });
+    return col("services").create({ ...data, active: true, legacy_id: (last.items[0]?.legacy_id || 0) + 1 });
+  }
+  return col("services").update(r.id, data);
+}
+export async function cancelService(r) {
+  if (!auth.can("EditCancelService")) { toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"); return false; }
+  const msg = r.active ? `ยกเลิกบริการ "${r.name}"?` : `"${r.name}" ถูกยกเลิกอยู่ นำกลับมาใช้?`;
+  if (!(await confirmBox(msg, r.active ? "ยกเลิก" : "นำกลับมาใช้"))) return false;
+  await col("services").update(r.id, { active: !r.active });
+  return true;
+}
+
 export async function renderServices(app) {
   app.className = "full";
   const mgr = auth.can("AddService") || auth.can("EditCancelService");
@@ -363,40 +400,16 @@ export async function renderServices(app) {
   const guard = () => (mgr ? true : (toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err"), false));
   const open = async (r) => {
     if (!guard()) return;
-    const isNew = !r;
-    r = r || { active: true };
-    const num = (label, name) => field(label, name, r[name] ?? 0, 'type="number" step="any"');
-    const data = await dialog({
-      title: isNew ? "Add (เพิ่มบริการ)" : "Edit (แก้ไขบริการ)",
-      wide: true,
-      body: `${field("ชื่อบริการ", "name", r.name, "required autofocus")}
-        <div class="g5">${[1, 2, 3, 4, 5].map((n) => num("ราคาขาย " + n, "price" + n)).join("")}</div>
-        <div class="g2">${select("กลุ่มสินค้า", "group", [["", "ไม่ระบุกลุ่มสินค้า"], ...groups.filter((g) => g.active || g.id === r.group).map((g) => [g.id, g.name])], r.group || "")}
-        <label class="chk" style="align-self:end"><input type="checkbox" name="hot" ${r.hot ? "checked" : ""}> Hot Product</label></div>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
-      onSubmit: (dlg) => ({
-        name: $("[name=name]", dlg).value.trim(),
-        ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => ["price" + n, Number($(`[name=price${n}]`, dlg).value) || 0])),
-        group: $("[name=group]", dlg).value,
-        hot: $("[name=hot]", dlg).checked,
-      }),
-    });
-    if (!data) return;
-    if (isNew) {
-      const last = await col("services").list({ sort: "-legacy_id", perPage: 1, skipTotal: 1 });
-      await col("services").create({ ...data, active: true, legacy_id: (last.items[0]?.legacy_id || 0) + 1 });
-      $("#f_name").value = data.name;
-    } else await col("services").update(r.id, data);
+    const rec = await serviceDialog(r, groups);
+    if (!rec) return;
+    if (!r) $("#f_name").value = rec.name;
     await search();
   };
   const cancel = async () => {
     const r = items[sel];
     if (!r) return toast("เลือกบริการก่อน", "err");
     if (!guard()) return;
-    const msg = r.active ? `ยกเลิกบริการ "${r.name}"?` : `"${r.name}" ถูกยกเลิกอยู่ นำกลับมาใช้?`;
-    if (!(await confirmBox(msg, r.active ? "ยกเลิก" : "นำกลับมาใช้"))) return;
-    await col("services").update(r.id, { active: !r.active });
-    await search();
+    if (await cancelService(r)) await search();
   };
   const run = (fn) => () => fn().catch((e) => toast(e.message, "err"));
   const pickedOrWarn = (fn) => () => (items[sel] ? fn(items[sel]) : (toast("เลือกบริการก่อน", "err"), Promise.resolve()));
