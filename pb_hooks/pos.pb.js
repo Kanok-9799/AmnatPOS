@@ -486,12 +486,29 @@ routerAdd(
     const body = e.requestInfo().body || {};
     const open = $app.findRecordsByFilter("shifts", "user = {:u} && status = 'open'", "", 1, 0, { u: e.auth.id });
     if (!open.length) throw new BadRequestError("ยังไม่ได้เปิดกะ");
-    const amount = pos.num(body.amount);
-    if (amount <= 0) throw new BadRequestError("จำนวนเงินต้องมากกว่า 0");
+    // SabuySoft Drawer: Open 1 nobill (money without a bill), Open 2 in, Open 3 out, Open 4 exchange
+    const kind = ["in", "out", "nobill", "exchange"].includes(body.kind) ? body.kind : body.type === "out" ? "out" : "in";
+    const note = String(body.note || "").trim().slice(0, 300);
     const m = new Record($app.findCollectionByNameOrId("cash_moves"));
-    m.load({ shift: open[0].id, type: body.type === "out" ? "out" : "in", amount, note: String(body.note || ""), user: e.auth.id });
+    if (kind === "nobill") {
+      pos.need(e.auth, "OpenDrawerForReceiveMoney", "ไม่มีสิทธิ์เปิดลิ้นชักเพื่อเก็บเงินแบบไม่มีใบขาย");
+      const received = pos.r2(pos.num(body.received));
+      const price = pos.r2(pos.num(body.price));
+      if (price <= 0) throw new BadRequestError("ใส่ราคาสินค้าหรือบริการ");
+      if (received < price) throw new BadRequestError("เงินที่ได้รับน้อยกว่าราคาสินค้า");
+      m.load({ shift: open[0].id, type: "in", kind, amount: price, received, price, change: pos.r2(received - price), note, user: e.auth.id });
+    } else if (kind === "exchange") {
+      pos.need(e.auth, "OpenDrawerForExchangeMoney", "ไม่มีสิทธิ์เปิดลิ้นชักเพื่อแลกเงิน");
+      m.load({ shift: open[0].id, type: "in", kind, amount: 0, note, user: e.auth.id });
+    } else {
+      pos.need(e.auth, "OpenDrawer", "ไม่มีสิทธิ์เปิดลิ้นชักเพื่อเอาเงินเข้า/ออก");
+      const amount = pos.num(body.amount);
+      if (amount <= 0) throw new BadRequestError("จำนวนเงินต้องมากกว่า 0");
+      if (!note) throw new BadRequestError("ใส่เหตุผล (Comment) ก่อน");
+      m.load({ shift: open[0].id, type: kind, kind, amount, note, user: e.auth.id });
+    }
     $app.save(m);
-    return e.json(200, { ok: true });
+    return e.json(200, { ok: true, change: m.getFloat("change") });
   },
   $apis.requireAuth("users")
 );
@@ -524,6 +541,70 @@ routerAdd(
       difference: pos.r2(counted - expected), status: "closed", closed_by: e.auth.id, comment: String(body.comment || "") });
     $app.save(s);
     return e.json(200, { expected_cash: expected, counted_cash: counted, send_cash: send, remain_cash: pos.r2(remain), difference: s.getFloat("difference"), cash_sales: pos.r2(cashSales) });
+  },
+  $apis.requireAuth("users")
+);
+
+// GET /api/pos/drawer?from=&to=&branch=&user=&type=&status=all|active|void
+// Drawer (ลิ้นชักเก็บเงิน) like SabuySoft: every cash event of the shifts opened in the range, with the
+// running balance of the drawer. Built from shifts, cash sales and cash_moves (no table of its own).
+routerAdd(
+  "GET",
+  "/api/pos/drawer",
+  (e) => {
+    const pos = require(`${__hooks}/lib/pos.js`);
+    pos.need(e.auth, "Drawer", "ไม่มีสิทธิ์ใช้เมนูลิ้นชักเก็บเงิน");
+    const qy = e.requestInfo().query || {};
+    const day = (v, plus) => new Date(new Date((v || "2000-01-01") + "T00:00:00Z").getTime() + (plus || 0) - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
+    const from = day(qy.from), to = day(qy.to || "2999-12-30", 86400000);
+    const b = String(qy.branch || "");
+    if (b !== e.auth.getString("branch") && !pos.can(e.auth, "ViewOtherBranchReport")) throw new ForbiddenError("ไม่มีสิทธิ์ดูข้อมูลของสาขาอื่น / ทุกสาขา");
+    const shifts = $app.findRecordsByFilter("shifts", "opened_at >= {:f} && opened_at < {:t}" + (b ? " && branch = {:b}" : ""), "opened_at", 0, 0, { f: from, t: to, b });
+    const names = {};
+    const uname = (id) => {
+      if (!id) return "";
+      if (names[id] === undefined) { try { names[id] = $app.findRecordById("users", id).getString("name"); } catch (_) { names[id] = ""; } }
+      return names[id];
+    };
+    const LABEL = { sale: "เก็บเงินจากใบขาย", salevoid: "ยกเลิกใบขาย", nobill: "เก็บเงินแบบไม่มีใบขาย", in: "เอาเงินเข้า", out: "เอาเงินออก", exchange: "แลกเงิน", open: "เปิดกะ", close: "ปิดกะ", send: "ส่งเงินก่อนปิดกะ", lost: "เงินหาย", over: "เงินเกิน", receive: "รับชำระเงิน", receivevoid: "ยกเลิกรับชำระ", refund: "คืนเงินลดหนี้", refundback: "ยกเลิกคืนเงินลดหนี้" };
+    const rows = [];
+    for (const s of shifts) {
+      const ev = [];
+      const base = { branch: s.getString("branch"), terminal: s.getString("terminal") || "1", shift: s.id };
+      ev.push({ t: s.getString("opened_at"), type: "open", set: s.getFloat("opening_cash"), user: s.getString("user"), note: "เงินทอนตั้งต้น " + s.getFloat("opening_cash").toFixed(2) });
+      for (const x of $app.findRecordsByFilter("sales", "shift = {:s} && pay_method = 'cash' && (status = 'active' || status = 'void')", "created", 0, 0, { s: s.id })) {
+        const sale = { id: x.id, legacy_id: x.getString("legacy_id"), doc_no: x.getString("doc_no"), doc_type: x.getString("doc_type"), date: x.getString("date"), total: x.getFloat("total") };
+        const one = { customer: x.getString("customer_name"), user: x.getString("user"), sale };
+        ev.push(Object.assign({ t: x.getString("created"), type: "sale", in: x.getFloat("total"), received: x.getFloat("cash_received"), price: x.getFloat("total"), change: x.getFloat("change"), void: x.getString("status") === "void" }, one));
+        if (x.getString("status") === "void") ev.push(Object.assign({ t: x.getString("updated"), type: "salevoid", out: x.getFloat("total"), void: true, note: x.getString("void_reason") }, one));
+      }
+      for (const m of $app.findRecordsByFilter("cash_moves", "shift = {:s}", "created", 0, 0, { s: s.id })) {
+        const k = m.getString("kind") || m.getString("type");
+        const isOut = m.getString("type") === "out";
+        const type = k === "receive" ? (isOut ? "receivevoid" : "receive") : k === "refund" ? (isOut ? "refund" : "refundback") : k;
+        ev.push({ t: m.getString("created"), type, in: isOut ? 0 : m.getFloat("amount"), out: isOut ? m.getFloat("amount") : 0, received: m.getFloat("received"), price: m.getFloat("price"), change: m.getFloat("change"), note: m.getString("note"), user: m.getString("user") });
+      }
+      ev.sort((a, c) => (a.type === "open" ? -1 : c.type === "open" ? 1 : a.t < c.t ? -1 : a.t > c.t ? 1 : 0));
+      if (s.getString("status") === "closed") {
+        const ct = s.getString("closed_at"), by = s.getString("closed_by") || s.getString("user");
+        if (s.getFloat("send_cash") > 0) ev.push({ t: ct, type: "send", out: s.getFloat("send_cash"), user: by });
+        const d = s.getFloat("difference");
+        if (d < 0) ev.push({ t: ct, type: "lost", out: -d, user: by });
+        if (d > 0) ev.push({ t: ct, type: "over", in: d, user: by });
+        ev.push({ t: ct, type: "close", user: by, note: s.getString("comment") });
+      }
+      let bal = 0;
+      for (const x of ev) {
+        if (x.set !== undefined) bal = x.set;
+        bal = pos.r2(bal + (x.in || 0) - (x.out || 0));
+        rows.push(Object.assign({}, base, x, { label: LABEL[x.type] || x.type, in: x.in || 0, out: x.out || 0, balance: bal, officer: uname(x.user), void: !!x.void }));
+      }
+    }
+    const st = String(qy.status || "active");
+    const out = rows.filter((r) => (!qy.type || r.type === qy.type) && (!qy.user || r.user === qy.user) && (st === "all" || (st === "void" ? r.void : !r.void)));
+    let tin = 0, tout = 0;
+    for (const r of out) { tin += r.in; tout += r.out; }
+    return e.json(200, { rows: out, total_in: pos.r2(tin), total_out: pos.r2(tout), types: LABEL });
   },
   $apis.requireAuth("users")
 );

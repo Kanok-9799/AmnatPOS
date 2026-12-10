@@ -1048,3 +1048,20 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .wtwin .pinkbtn { background: #ffd6e0; border: 1px solid #d99; padding: 5px 14px; }
 .bview #grid td.wneg { background: #ffb366; }
 .bview #grid td.wpos { background: #9fd8ff; }
+/* Drawer (ลิ้นชักเก็บเงิน) like SabuySoft */
+.bview.dwview { grid-template-rows: auto auto minmax(200px, 1fr) auto auto minmax(80px, 0.35fr) auto; }
+.dwview .dwpane { flex-wrap: wrap; }
+.dwview .dwsum { color: #1a3fd0; font-weight: 700; font-size: 13px; }
+.dwview .dwbtns { display: flex; gap: 6px; align-items: center; }
+.dwview .dwbtns button { padding: 4px 14px; border: 1px solid #888; border-radius: 3px; background: #eee; }
+.dwview .dwbtns button.dwg { background: #8fe08f; }
+.dwview .dwbtns button.dwo { background: #ff7f50; }
+.dwview tr.dwvoid td { color: #999; text-decoration: line-through; }
+.dwform { display: grid; gap: 8px; min-width: 380px; }
+.dwform label { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 8px; font-size: 16px; }
+.dwform input.red { color: #e01010; font-size: 20px; text-align: right; }
+.dwform input.blue { color: #1a3fd0; }
+.dwform .gtxt { color: #1a8a1a; } .dwform .rtxt { color: #e01010; }
+.dwchange { min-width: 480px; text-align: center; }
+.dwchange .h { color: #1a3fd0; font-size: 28px; font-weight: 700; margin-bottom: 6px; }
+.dwchange .big { background: #000; color: #7cfc00; font-size: 84px; padding: 8px; }

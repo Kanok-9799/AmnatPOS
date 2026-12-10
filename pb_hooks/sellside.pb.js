@@ -64,7 +64,7 @@ routerAdd(
         s.set("recv_date", (isNaN(d.getTime()) ? new Date() : d).toISOString());
         s.set("recv_note", String(body.note || "").slice(0, 500));
         tx.save(s);
-        if (method === "cash") ss.cashMove(tx, e.auth.id, "in", pos.r2(total - used), "รับเงินบิล " + s.getString("doc_no"));
+        if (method === "cash") ss.cashMove(tx, e.auth.id, "in", pos.r2(total - used), "รับเงินบิล " + s.getString("doc_no"), "receive");
       } else {
         if (!s.getBool("paid") || !s.getString("recv_method")) throw new BadRequestError("บิลนี้ไม่ได้รับเงินจากหน้า Receive (บิลเงินสดยกเลิกการรับเงินไม่ได้)");
         let used = 0;
@@ -76,7 +76,7 @@ routerAdd(
           u.set("void", true);
           tx.save(u);
         }
-        if (s.getString("recv_method") === "cash") ss.cashMove(tx, e.auth.id, "out", pos.r2(s.getFloat("total") - used), "ยกเลิกรับเงินบิล " + s.getString("doc_no"));
+        if (s.getString("recv_method") === "cash") ss.cashMove(tx, e.auth.id, "out", pos.r2(s.getFloat("total") - used), "ยกเลิกรับเงินบิล " + s.getString("doc_no"), "receive");
         s.set("paid", false);
         s.set("paid_amt", 0);
         s.set("recv_method", "");
@@ -127,7 +127,7 @@ routerAdd(
       const touched = {};
       if (old) {
         sd.undoMoves(tx, "customer_cns", old.id, { back: "return_in", out: "return_out" }, e.auth.id, "แก้ไขใบลดหนี้ลูกค้า " + old.getString("doc_no")).forEach((id) => (touched[id] = 1));
-        if (old.getString("return_type") === "cash") ss.cashMove(tx, e.auth.id, "in", old.getFloat("total"), "แก้ไขใบลดหนี้ " + old.getString("doc_no"));
+        if (old.getString("return_type") === "cash") ss.cashMove(tx, e.auth.id, "in", old.getFloat("total"), "แก้ไขใบลดหนี้ " + old.getString("doc_no"), "refund");
         old.set("status", "replaced");
         tx.save(old);
       }
@@ -196,7 +196,7 @@ routerAdd(
         it.load({ cn: cn.id, line: i + 1, product: l.p.id, sale_item: l.si ? l.si.id : "", name: l.p.getString("name"), unit: l.unit, factor: l.factor, qty: l.qty, base_qty: l.base, price: l.price, amount: l.amount, unit_cost: unitCost });
         tx.save(it);
       });
-      if (returnType === "cash") ss.cashMove(tx, e.auth.id, "out", total, "คืนเงินลดหนี้ " + docNo);
+      if (returnType === "cash") ss.cashMove(tx, e.auth.id, "out", total, "คืนเงินลดหนี้ " + docNo, "refund");
       sd.checkNegative(tx, branch, Object.keys(touched), body.force);
       result = { id: cn.id, doc_no: docNo, total, edit_count: cn.getInt("edit_count") };
     });
@@ -219,7 +219,7 @@ routerAdd(
       if (cn.getString("status") !== "active") throw new BadRequestError("ใบลดหนี้นี้ถูกยกเลิกไปแล้ว");
       if (cn.getFloat("used_amt") > 0.005) throw new BadRequestError("ใบลดหนี้นี้ถูกใช้หักหนี้บิลขายแล้ว ให้ยกเลิกการรับเงิน (Receive) ที่บิลนั้นก่อน");
       const touched = sd.undoMoves(tx, "customer_cns", cn.id, { back: "return_in", out: "return_out" }, e.auth.id, "ยกเลิกใบลดหนี้ " + cn.getString("doc_no"));
-      if (cn.getString("return_type") === "cash") ss.cashMove(tx, e.auth.id, "in", cn.getFloat("total"), "ยกเลิกใบลดหนี้ " + cn.getString("doc_no"));
+      if (cn.getString("return_type") === "cash") ss.cashMove(tx, e.auth.id, "in", cn.getFloat("total"), "ยกเลิกใบลดหนี้ " + cn.getString("doc_no"), "refund");
       cn.set("status", "void");
       cn.set("user", e.auth.id);
       if (body.reason) cn.set("comment", (cn.getString("comment") ? cn.getString("comment") + " | " : "") + "ยกเลิก: " + String(body.reason).slice(0, 200));

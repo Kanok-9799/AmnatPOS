@@ -3,68 +3,119 @@ import { api, auth, col, q } from "../api.js";
 import { $, esc, fm, thDate, ymd, table, pager, dialog, toast, label, confirmBox } from "../ui.js";
 import { workBranch, branches, branchName } from "../branch.js";
 
+// ---------- Drawer (ลิ้นชักเก็บเงิน), like SabuySoft ----------
 export async function render(app) {
-  const load = async () => {
-    const open = await col("shifts").first(`user = ${q(auth.user.id)} && status = "open"`);
-    const history = await col("shifts").list({ filter: auth.can("WorkingTimeDetail") ? "" : `user = ${q(auth.user.id)}`, sort: "-opened_at", perPage: 30, expand: "user" });
-    let current = "";
-    if (open) {
-      const [sales, moves] = await Promise.all([
-        col("sales").all({ filter: `shift = ${q(open.id)} && status = "active"`, fields: "total,pay_method" }),
-        col("cash_moves").all({ filter: `shift = ${q(open.id)}`, sort: "created" }),
-      ]);
-      const cash = sales.filter((s) => s.pay_method === "cash").reduce((a, s) => a + s.total, 0);
-      const other = sales.filter((s) => s.pay_method !== "cash").reduce((a, s) => a + s.total, 0);
-      const cin = moves.filter((m) => m.type === "in").reduce((a, m) => a + m.amount, 0);
-      const cout = moves.filter((m) => m.type === "out").reduce((a, m) => a + m.amount, 0);
-      current = `<div class="card"><h3>กะที่เปิดอยู่ (เปิดเมื่อ ${thDate(open.opened_at)})</h3>
-        <div class="stats"><div class="stat"><span>เงินทอนตั้งต้น</span><b>${fm(open.opening_cash)}</b></div>
-        <div class="stat"><span>ขายเงินสด (${sales.filter((s) => s.pay_method === "cash").length} บิล)</span><b>${fm(cash)}</b></div>
-        <div class="stat"><span>ขายอื่นๆ (โอน/เชื่อ/บัตร)</span><b>${fm(other)}</b></div>
-        <div class="stat"><span>นำเงินเข้า / ออก</span><b>${fm(cin)} / ${fm(cout)}</b></div>
-        <div class="stat"><span>เงินสดที่ควรมีในลิ้นชัก</span><b>${fm(open.opening_cash + cash + cin - cout)}</b></div></div>
-        ${moves.length ? table(["เวลา", "ประเภท", "#จำนวน", "หมายเหตุ"], moves.map((m) => `<tr><td>${thDate(m.created)}</td><td>${m.type === "in" ? "นำเงินเข้า" : "นำเงินออก"}</td><td class="n">${fm(m.amount)}</td><td>${esc(m.note)}</td></tr>`)) : ""}
-        <p class="row" style="margin-top:10px"><button id="cin" class="auto">+ นำเงินเข้าลิ้นชัก</button><button id="cout" class="auto">− นำเงินออก</button><button id="close" class="p auto">ปิดกะ / นับเงิน</button></p></div>`;
-    } else {
-      current = `<div class="card"><h3>ยังไม่ได้เปิดกะ</h3><form id="openf" class="row"><label>เงินทอนตั้งต้นในลิ้นชัก<input name="opening_cash" type="number" step="any" min="0" value="0" required></label><button class="p auto">เปิดกะ</button></form></div>`;
-    }
-    app.innerHTML = `<h2>เปิด/ปิดกะ และลิ้นชักเงิน</h2>${current}<h3>ประวัติกะ</h3>
-      ${table(["เปิด", "ปิด", "พนักงาน", "#ตั้งต้น", "#ขายเงินสด", "#ควรมี", "#นับได้", "#ขาด/เกิน", "สถานะ"], history.items.map((s) => `<tr><td>${thDate(s.opened_at)}</td><td>${thDate(s.closed_at)}</td><td>${esc(s.expand?.user?.name || "")}</td><td class="n">${fm(s.opening_cash)}</td><td class="n">${fm(s.cash_sales)}</td><td class="n">${fm(s.expected_cash)}</td><td class="n">${fm(s.counted_cash)}</td><td class="n ${s.difference < 0 ? "low" : ""}">${s.status === "closed" ? fm(s.difference) : ""}</td><td>${s.status === "open" ? "เปิดอยู่" : "ปิดแล้ว"}</td></tr>`))}`;
-
-    $("#openf")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        await api("/pos/shifts/open", { method: "POST", body: { opening_cash: Number(e.target.opening_cash.value) } });
-        toast("เปิดกะแล้ว");
-        load();
-      } catch (err) {
-        toast(err.message, "err");
-      }
-    });
-    const cashMove = async (type) => {
-      const ok = await dialog({
-        title: type === "in" ? "นำเงินเข้าลิ้นชัก" : "นำเงินออกจากลิ้นชัก",
-        body: `<label>จำนวนเงิน<input name="amount" type="number" step="any" min="0.01" required autofocus></label><label>หมายเหตุ<input name="note"></label>`,
-        buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", value: true, cls: "p", submit: true }],
-        onSubmit: (dlg) => api("/pos/shifts/cash", { method: "POST", body: { type, amount: Number($("[name=amount]", dlg).value), note: $("[name=note]", dlg).value } }).then(() => true),
-      });
-      if (ok) load();
-    };
-    $("#cin")?.addEventListener("click", () => cashMove("in"));
-    $("#cout")?.addEventListener("click", () => cashMove("out"));
-    $("#close")?.addEventListener("click", async () => {
-      const r = await dialog({
-        title: "ปิดกะ",
-        body: `<label>นับเงินสดในลิ้นชักได้<input name="counted" type="number" step="any" min="0" required autofocus style="font-size:24px"></label><label>หมายเหตุ<input name="comment"></label>`,
-        buttons: [{ label: "ยกเลิก", value: null }, { label: "ปิดกะ", value: true, cls: "p", submit: true }],
-        onSubmit: (dlg) => api("/pos/shifts/close", { method: "POST", body: { counted_cash: Number($("[name=counted]", dlg).value), comment: $("[name=comment]", dlg).value } }),
-      });
-      if (r) {
-        await dialog({ title: "ปิดกะแล้ว", body: `<p>ควรมี <b>${fm(r.expected_cash)}</b> · นับได้ <b>${fm(r.counted_cash)}</b></p><p style="font-size:22px">${r.difference === 0 ? "เงินตรง ✓" : r.difference < 0 ? `<span class="low">ขาด ${fm(-r.difference)}</span>` : `เกิน ${fm(r.difference)}`}</p>` });
-        load();
-      }
-    });
+  if (!auth.can("Drawer")) return (app.innerHTML = "<p>ไม่มีสิทธิ์ใช้เมนูลิ้นชักเก็บเงิน (Can Use Menu Drawer)</p>");
+  app.className = "full";
+  const list = await branches();
+  const here = await workBranch();
+  const users = await col("users").all({ sort: "name", fields: "id,name" }).catch(() => []);
+  const today = ymd();
+  const TYPES = [["sale", "เก็บเงินจากใบขาย (เงินเข้า)"], ["salevoid", "ยกเลิกใบขาย (เงินออก)"], ["nobill", "เก็บเงินแบบไม่มีใบขาย (เงินเข้า)"], ["in", "เอาเงินเข้า (เงินเข้า)"], ["out", "เอาเงินออก (เงินออก)"], ["exchange", "แลกเงิน (ไม่เปลี่ยนแปลง)"], ["open", "เปิดกะ (ไม่เปลี่ยนแปลง)"], ["close", "ปิดกะ (ไม่เปลี่ยนแปลง)"], ["send", "ส่งเงินก่อนปิดกะ (เงินออก)"], ["lost", "เงินหาย (เงินออก)"], ["over", "เงินเกิน (เงินเข้า)"], ["receive", "รับชำระเงิน (เงินเข้า)"], ["receivevoid", "ยกเลิกรับชำระ (เงินออก)"], ["refund", "คืนเงินลดหนี้ (เงินออก)"], ["refundback", "ยกเลิกคืนเงินลดหนี้ (เงินเข้า)"]];
+  const otherBr = auth.can("ViewOtherBranchReport");
+  app.innerHTML = `<div class="bview dwview ss">
+    <div class="vtop"><div class="vfilter"><div class="vpane dwpane">
+      <label>Start Date (ตั้งแต่วันที่)<input type="date" id="from" value="${today}"></label>
+      <label>End Date (ถึงวันที่)<input type="date" id="to" value="${today}"></label>
+      <label>Officer (พนักงาน)<select id="f_user"><option value="">All Officer (ไม่ระบุพนักงาน)</option>${users.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join("")}</select></label>
+      <label>Open Type (ประเภทการเปิดลิ้นชัก)<select id="f_type"><option value="">All Type (ทุกประเภท)</option>${TYPES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+      <label>Branch Name (ชื่อสาขา)<select id="f_br">${otherBr ? '<option value="">- ทุกสาขา -</option>' : ""}${list.filter((b) => otherBr || b.id === here?.id).map((b) => `<option value="${b.id}" ${b.id === here?.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
+      <label>Status<select id="f_st"><option value="active">ดูเฉพาะที่ใช้อยู่</option><option value="void">ดูเฉพาะที่ไม่ได้ใช้แล้ว</option><option value="all">ดูทั้งที่ใช้อยู่และไม่ได้ใช้แล้ว</option></select></label>
+    </div></div></div>
+    <div class="vcap"><span>Drawer (รายการลิ้นชักเก็บเงิน)</span><b id="sums" class="dwsum"></b><span id="cnt">0 รายการ</span></div>
+    <div class="vgrid" id="grid"></div>
+    <div class="vbtns dwbtns">
+      <button type="button" id="o1" ${auth.can("OpenDrawerForReceiveMoney") ? "" : "disabled"}>Open <u>1</u> (เปิดเพื่อเก็บเงิน)</button>
+      <button type="button" id="o2" class="dwg" ${auth.can("OpenDrawer") ? "" : "disabled"}>Open <u>2</u> (เปิดเพื่อเอาเงินเข้า)</button>
+      <button type="button" id="o3" class="dwo" ${auth.can("OpenDrawer") ? "" : "disabled"}>Open <u>3</u> (เปิดเพื่อเอาเงินออก)</button>
+      <button type="button" id="o4" ${auth.can("OpenDrawerForExchangeMoney") ? "" : "disabled"}>Open <u>4</u> (เปิดเพื่อแลกเงิน)</button>
+      <span class="sp"></span><button type="button" id="b_search" class="ic">🔍 Search (ค้นหา)</button></div>
+    <div class="vcap"><span>Drawer Card Detail (รายละเอียด ลิ้นชักเพิ่มเติม)</span><span id="cnt2">0 รายการ</span></div>
+    <div class="vgrid" id="det"></div>
+    <div class="vclose"><button type="button" id="b_close" class="closebtn">⏻ <u>C</u>lose</button></div>
+  </div>`;
+  let rows = [], page = 1, sel = -1;
+  const PER = 100;
+  const detail = () => {
+    const r = rows[sel];
+    const s = r?.sale;
+    $("#cnt2").textContent = `${s ? 1 : 0} รายการ`;
+    $("#det").innerHTML = table(["Sell ID", "เลขที่เอกสาร", "เลขที่ใบกำกับภาษี", "วันที่เอกสาร", "#จำนวนเงินที่ลูกค้าชำระในบิลนี้"],
+      s ? [`<tr><td class="n">${esc(s.legacy_id || "")}</td><td><a href="#/sales?q=${encodeURIComponent(s.doc_no)}">${esc(s.doc_no)}</a></td><td>${/^IV|tax/i.test(s.doc_type || "") ? esc(s.doc_no) : ""}</td><td>${thDate(s.date)}</td><td class="n">${fm(s.total)}</td></tr>`] : [], " ");
   };
+  const paint = () => {
+    const pages = Math.max(1, Math.ceil(rows.length / PER));
+    if (page > pages) page = pages;
+    const part = rows.slice((page - 1) * PER, page * PER);
+    $("#cnt").textContent = `${rows.length} รายการ`;
+    $("#grid").innerHTML = table(["สาขา", "#ID เครื่อง", "#ID", "Type", "ชื่อลูกค้า", "#เงินที่ได้รับ", "#ราคาสินค้า/บริการ", "#เงินทอน", "#เงินที่เข้าลิ้นชัก", "#เงินที่ออกลิ้นชัก", "#เงินคงเหลือในลิ้นชัก", "วันที่ (เวลา)", "Comment", "พนักงาน ที่เปิดลิ้นชัก"],
+      part.map((r, k) => {
+        const i = (page - 1) * PER + k;
+        const z = (v) => (v ? fm(v) : `<span class="mut">${fm(0)}</span>`);
+        return `<tr data-i="${i}" class="${i === sel ? "sel" : ""} ${r.void ? "dwvoid" : ""}"><td>${esc(branchName(list, r.branch))}</td><td class="n">${esc(r.terminal)}</td><td class="n">${i + 1}</td><td>${esc(r.label)}</td><td>${esc(r.customer || "")}</td>
+          <td class="n">${z(r.received)}</td><td class="n">${z(r.price)}</td><td class="n">${z(r.change)}</td><td class="n">${z(r.in)}</td><td class="n">${z(r.out)}</td><td class="n">${fm(r.balance)}</td>
+          <td>${thDate(r.t)}</td><td>${esc(r.note || "")}</td><td>${esc(r.officer || "")}</td></tr>`;
+      }), "ไม่พบรายการในช่วงนี้");
+    $("#grid").appendChild(pager(page, pages, (n) => { page = n; paint(); }));
+    detail();
+  };
+  $("#grid").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-i]");
+    if (!tr) return;
+    sel = Number(tr.dataset.i);
+    $("#grid").querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel"));
+    tr.classList.add("sel");
+    detail();
+  });
+  async function load() {
+    const p = new URLSearchParams({ from: $("#from").value, to: $("#to").value, branch: $("#f_br").value, user: $("#f_user").value, type: $("#f_type").value, status: $("#f_st").value });
+    const r = await api("/pos/drawer?" + p);
+    rows = r.rows;
+    sel = rows.length ? 0 : -1;
+    page = 1;
+    $("#sums").textContent = `(รวมเงินเข้า = ${fm(r.total_in)}) , (รวมเงินออก = ${fm(r.total_out)}) , (รวม เงินเข้า - เงินออก) = ${fm(r.total_in - r.total_out)}`;
+    paint();
+  }
+  const go = () => load().catch((err) => toast(err.message, "err"));
+  $("#b_search").addEventListener("click", go);
+  ["#f_user", "#f_br", "#f_st", "#f_type", "#from", "#to"].forEach((x) => $(x).addEventListener("change", go));
+  $("#b_close").addEventListener("click", () => (location.hash = "#/"));
+
+  // Open 1-4: small SabuySoft windows; the drawer itself opens through the printer, not wired in the web yet
+  const send = (body) => api("/pos/shifts/cash", { method: "POST", body });
+  const open1 = async () => {
+    const r = await dialog({
+      title: "Drawer Open 1 (เปิดลิ้นชักเพื่อเก็บเงินลูกค้า)",
+      body: `<div class="dwform"><label>เงินที่ได้รับจากลูกค้า (C<u>a</u>sh)<input id="d_cash" type="number" step="any" min="0" class="n red" autofocus></label>
+        <label>ราคาสินค้าหรือบริการ (<u>P</u>rice)<input id="d_price" type="number" step="any" min="0" class="n red"></label>
+        <label>เหตุผล (<u>C</u>omment)<input id="d_note" maxlength="300"></label></div>`,
+      buttons: [{ label: "✖ Cancel", value: null }, { label: "✔ OK", value: true, cls: "p", submit: true }],
+      onOpen: (dlg) => $("#d_cash", dlg).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#d_price", dlg).focus(); } }),
+      onSubmit: (dlg) => send({ kind: "nobill", received: Number($("#d_cash", dlg).value), price: Number($("#d_price", dlg).value), note: $("#d_note", dlg).value }),
+    });
+    if (!r) return;
+    await dialog({ title: "Change Money ( เงินทอน )", body: `<div class="dwchange"><div class="h">เงินทอน</div><div class="big">${fm(r.change)}</div></div>`, buttons: [{ label: "✔ OK", value: true, cls: "p" }] });
+    go();
+  };
+  const inOut = async (kind) => {
+    const isIn = kind === "in";
+    const r = await dialog({
+      title: isIn ? "Drawer Open 2 (เปิดลิ้นชักเพื่อเอาเงินเข้า)" : "Drawer Open 3 (เปิดลิ้นชักเพื่อเอาเงินออก)",
+      body: `<div class="dwform"><label class="${isIn ? "gtxt" : "rtxt"}">${isIn ? "เงินที่เอาเข้า (Cash In)" : "เงินที่เอาออก (Cash Out)"}<input id="d_amt" type="number" step="any" min="0.01" class="n red" autofocus></label>
+        <label>เหตุผล (<u>C</u>omment)<input id="d_note" maxlength="300" class="blue"></label></div>`,
+      buttons: [{ label: "✖ Cancel", value: null }, { label: "✔ OK", value: true, cls: "p", submit: true }],
+      onSubmit: (dlg) => send({ kind, amount: Number($("#d_amt", dlg).value), note: $("#d_note", dlg).value }),
+    });
+    if (r) { toast(isIn ? "บันทึกเงินเข้าแล้ว" : "บันทึกเงินออกแล้ว"); go(); }
+  };
+  const open4 = async () => {
+    if (!(await confirmBox("เปิดลิ้นชักเพื่อแลกเงิน (ไม่เปลี่ยนยอดเงิน)?"))) return;
+    try { await send({ kind: "exchange", note: "แลกเงิน" }); toast("บันทึกการเปิดลิ้นชักแลกเงินแล้ว"); go(); } catch (err) { toast(err.message, "err"); }
+  };
+  $("#o1").addEventListener("click", open1);
+  $("#o2").addEventListener("click", () => inOut("in"));
+  $("#o3").addEventListener("click", () => inOut("out"));
+  $("#o4").addEventListener("click", open4);
   await load();
 }
 
