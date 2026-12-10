@@ -1065,3 +1065,39 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .dwchange { min-width: 480px; text-align: center; }
 .dwchange .h { color: #1a3fd0; font-size: 28px; font-weight: 700; margin-bottom: 6px; }
 .dwchange .big { background: #000; color: #7cfc00; font-size: 84px; padding: 8px; }
+/* SabuySoft report windows */
+.bview.rpview { grid-template-rows: auto auto 1fr auto auto; }
+.rpview .rpdmy { flex-wrap: wrap; }
+.rpview .rpdmy input[type=number] { width: 90px; }
+.rpview table.rptab th { text-align: left; }
+.rpview table.rptab th.c { text-align: center; border-bottom: 1px solid #ccd; }
+.rpview tr.rptot td { font-weight: 700; background: #f3f3f3; border-top: 1px solid #999; }
+.rpwin { max-width: 560px; background: #f0f0f0; border: 1px solid #bbb; padding: 0 12px 10px; margin: 8px; }
+.rpwin .rptitle { margin: 0 -12px 8px; padding: 5px 10px; background: #fff; border-bottom: 1px solid #ddd; font-size: 13px; }
+.rpwin .rpfil { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.rpwin .rpfil label { display: grid; }
+.rpwin .rpbig { margin: 12px 0; display: grid; gap: 14px; }
+.rpwin .rpbig div { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 18px; }
+.rpwin .rpbig output { width: 300px; background: #eee; border: 1px solid #ccc; text-align: right; padding: 6px 10px; font-size: 28px; color: #e01010; }
+.rpwin .rpnote { font-size: 12px; }
+.rpwin .rpbtn { display: flex; justify-content: flex-end; margin-top: 6px; }
+/* Report Stock Card like SabuySoft */
+.scard { display: grid; grid-template-columns: minmax(300px, 0.8fr) 1.6fr; gap: 8px; padding: 6px 8px; background: var(--cyan); height: calc(100vh - 50px); font-size: 14px; }
+.scard .scl, .scard .scr { display: grid; gap: 4px; min-height: 0; }
+.scard .scl { grid-template-rows: auto auto 1fr auto; }
+.scard .scr { grid-template-rows: auto auto 1fr auto auto; }
+.scard .vpane { background: var(--cyan2); border: 1px solid #8cc; padding: 6px 8px; display: grid; gap: 4px; }
+.scard .scf label { display: grid; font-size: 13px; }
+.scard .row2 { display: flex; gap: 8px; } .scard .grow { flex: 1; }
+.scard input, .scard select { padding: 3px 6px; font-size: 14px; }
+.scard .vcap { display: flex; justify-content: space-between; font-size: 13px; }
+.scard .vgrid { overflow: auto; background: #fff; border: 1px solid #8aa; }
+.scard .vgrid table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.scard .vgrid th { background: #e8eef6; font-weight: 400; white-space: nowrap; padding: 3px 6px; position: sticky; top: 0; }
+.scard .vgrid td { padding: 2px 6px; white-space: nowrap; border-right: 1px solid #eee; }
+.scard .vgrid tr.sel td, .scard .vgrid tr.csel td { background: #3d7fd6; color: #fff; }
+.scard .vgrid tr.grp td { background: #eef3f8; }
+.scard .n { text-align: right; }
+.scard .scb { display: flex; gap: 6px; justify-content: flex-end; }
+.scard .vgrid .pager { position: sticky; left: 0; }
+.scard #pgrid td:first-child { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }

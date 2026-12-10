@@ -271,31 +271,118 @@ export async function renderTransfer(app) {
   hist();
 }
 
+// ---------- Report Stock Card (รายงานความเคลื่อนไหวของสินค้าและวัตถุดิบ), like SabuySoft ----------
 export async function renderMoves(app) {
   const pid = new URLSearchParams(location.hash.split("?")[1] || "").get("product");
-  let product = pid ? await col("products").get(pid) : null;
+  app.className = "full";
+  const list = await branches();
+  const here = await myBranch();
+  const other = auth.can("ViewOtherBranchReport");
+  const groups = await col("product_groups").all({ sort: "name", fields: "id,name" }).catch(() => []);
   const first = new Date();
   first.setMonth(first.getMonth() - 1);
-  app.innerHTML = `<h2>ความเคลื่อนไหวสินค้า (Stock Card)</h2><div class="toolbar">
-    <div class="grow"><label>สินค้า</label><div class="row" style="gap:4px"><input id="pn" readonly value="${esc(product?.name || "ทุกสินค้า")}"><button id="pick" class="auto">เลือก</button><button id="all" class="auto">ทั้งหมด</button></div></div>
-    <label>ตั้งแต่<input type="date" id="from" value="${ymd(first)}"></label><label>ถึง<input type="date" id="to" value="${ymd()}"></label>
-    <button id="go" class="p">แสดง</button></div><div id="list"></div>`;
-  let page = 1;
-  const load = async () => {
-    const parts = [`created >= ${q(utcStart($("#from").value))}`, `created < ${q(utcEnd($("#to").value))}`];
-    if (product) parts.push(`product = ${q(product.id)}`);
-    const r = await col("stock_moves").list({ filter: parts.join(" && "), sort: "-created", page, perPage: 200, expand: "product,user,branch" });
-    $("#list").innerHTML = table(
-      ["วันที่", "เอกสาร", "ประเภท", "สาขา", "สินค้า", "#เข้า", "#ออก", "#คงเหลือ", "#ทุน/หน่วย", "ผู้ทำ", "หมายเหตุ"],
-      r.items.map((m) => `<tr><td>${thDate(m.created)}</td><td>${esc(m.doc_no)}</td><td>${esc(MOVE_TYPES[m.type] || m.type)}</td><td>${esc(m.expand?.branch?.name || "")}</td><td>${esc(m.expand?.product?.name || "")}</td><td class="n">${m.qty > 0 ? fq(m.qty) : ""}</td><td class="n">${m.qty < 0 ? fq(-m.qty) : ""}</td><td class="n">${fq(m.balance_after)}</td><td class="n">${fm(m.unit_cost, 4)}</td><td>${esc(m.expand?.user?.name || "")}</td><td>${esc(m.note)}</td></tr>`)
-    );
-    $("#list").appendChild(pager(r.page, r.totalPages, (p) => { page = p; return load(); }));
+  app.innerHTML = `<div class="scard ss">
+    <div class="scl">
+      <div class="vpane scf"><label>Product Status<select id="f_st"><option value="1">ดูเฉพาะที่ใช้อยู่</option><option value="0">ดูเฉพาะที่ไม่ใช้แล้ว</option><option value="">ดูทั้งที่ใช้อยู่และไม่ได้ใช้แล้ว</option></select></label>
+        <label>Product Group (กลุ่มสินค้า)<select id="f_g"><option value="">ไม่ระบุกลุ่มสินค้า</option>${groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("")}</select></label>
+        <div class="row2"><label>Product ID<input id="f_id" type="number" min="0"></label><label class="grow">Product Name (ชื่อสินค้า)<input id="f_n"></label></div></div>
+      <div class="vcap"><span>Product (รายการสินค้า) <span class="mut">คลิกเลือก · Ctrl+คลิก เลือกหลายตัว</span></span><span id="pcnt">0 รายการ</span></div>
+      <div class="vgrid" id="pgrid"></div>
+      <div class="scb"><button type="button" id="b_sp" class="ic">🔍 <u>S</u>earch Product (ค้นหาสินค้า)</button></div>
+    </div>
+    <div class="scr">
+      <div class="vpane scf"><label>Branch Name (ชื่อสาขา)<select id="f_br">${list.filter((b) => other || b.id === here?.id).map((b) => `<option value="${b.id}" ${b.id === here?.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
+        <div class="row2"><label>Start Date (วันที่เริ่มต้นค้นหา)<input type="date" id="from" value="${ymd(first)}"></label><label>End Date (วันที่สิ้นสุดการค้นหา)<input type="date" id="to" value="${ymd()}"></label></div></div>
+      <div class="vcap"><span>Stock Report (รายงานการเคลื่อนไหวของสินค้า)</span><span id="cnt">0 รายการ</span></div>
+      <div class="vgrid" id="grid"></div>
+      <div class="scb"><button type="button" id="b_print">🖨 <u>P</u>rint (พิมพ์)</button><span class="sp"></span><button type="button" id="b_sr" class="ic">🔍 Search Stock <u>R</u>eport (ค้นหา)</button></div>
+      <div class="scb"><span class="sp"></span><button type="button" id="b_close" class="closebtn">⏻ <u>C</u>lose</button></div>
+    </div></div>`;
+  let pidShown = false, prods = [], ppage = 1, chosen = new Set(pid ? [pid] : []), lines = [], page = 1;
+  const PER = 100;
+  const paintProducts = () => {
+    const pages = Math.max(1, Math.ceil(prods.length / PER));
+    const part = prods.slice((ppage - 1) * PER, ppage * PER);
+    $("#pcnt").textContent = `${prods.length} รายการ`;
+    $("#pgrid").innerHTML = table(["Name (ชื่อสินค้า)", "#PN", "กลุ่มสินค้า", "Status"],
+      part.map((p) => `<tr data-id="${p.id}" class="${chosen.has(p.id) ? "sel" : ""}"><td>${esc(p.name)}</td><td class="n">${p.legacy_pn || ""}</td><td>${esc(p.expand?.group?.name || "")}</td><td>${p.active ? "ใช้อยู่" : "ไม่ใช้แล้ว"}</td></tr>`), "ไม่พบสินค้า");
+    $("#pgrid").appendChild(pager(ppage, pages, (n) => { ppage = n; paintProducts(); }));
   };
-  $("#pick").addEventListener("click", async () => {
-    const p = await pickProduct("");
-    if (p) { product = p; $("#pn").value = p.name; page = 1; load(); }
+  const loadProducts = async () => {
+    const parts = [];
+    if ($("#f_st").value) parts.push(`active = ${$("#f_st").value === "1"}`);
+    if ($("#f_g").value) parts.push(`group = ${q($("#f_g").value)}`);
+    if ($("#f_id").value) parts.push(`legacy_pn = ${Number($("#f_id").value)}`);
+    const n = $("#f_n").value.trim();
+    if (n) parts.push(`(name ~ ${q(n)} || code ~ ${q(n)} || barcode = ${q(n)})`);
+    // opened from the Stock page with ?product=: show just that product first
+    const only = pid && !pidShown;
+    pidShown = true;
+    prods = await col("products").all({ filter: only ? `id = ${q(pid)}` : parts.join(" && "), sort: "name", fields: "id,name,legacy_pn,active,group,expand.group.name", expand: "group" });
+    ppage = 1;
+    paintProducts();
+  };
+  $("#pgrid").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    if (!(e.ctrlKey || e.metaKey)) { chosen.clear(); $("#pgrid").querySelectorAll("tr.sel").forEach((x) => x.classList.remove("sel")); }
+    if (chosen.has(tr.dataset.id)) { chosen.delete(tr.dataset.id); tr.classList.remove("sel"); } else { chosen.add(tr.dataset.id); tr.classList.add("sel"); }
   });
-  $("#all").addEventListener("click", () => { product = null; $("#pn").value = "ทุกสินค้า"; page = 1; load(); });
-  $("#go").addEventListener("click", () => { page = 1; load(); });
-  await load();
+  $("#pgrid").addEventListener("dblclick", () => loadMoves().catch((err) => toast(err.message, "err")));
+  const paint = () => {
+    const pages = Math.max(1, Math.ceil(lines.length / PER));
+    const part = lines.slice((page - 1) * PER, page * PER);
+    let lastP = null;
+    const body = [];
+    for (const l of part) {
+      if (l.product !== lastP) { lastP = l.product; body.push(`<tr class="grp"><td colspan="8">▸ Name (ชื่อสินค้า): <b>${esc(l.name)}</b> &nbsp; ID: ${l.pn || ""}</td></tr>`); }
+      body.push(`<tr><td class="n">${l.line}</td><td>${thDate(l.created)}</td><td>${esc(l.type)}</td><td>${esc(l.doc_no)}</td><td>${esc(l.tax_no || "")}</td><td class="n">${l.qty > 0 ? fq(l.qty) : `<span class="mut">0</span>`}</td><td class="n">${l.qty < 0 ? fq(-l.qty) : `<span class="mut">0</span>`}</td><td class="n ${l.balance < 0 ? "low" : ""}">${fq(l.balance)}</td></tr>`);
+    }
+    $("#cnt").textContent = `${lines.length} รายการ`;
+    $("#grid").innerHTML = table(["#Line", "วันที่", "ประเภทบิล", "Doc No.", "เลขที่ใบกำกับ", "#จำนวนเข้า", "#จำนวนออก", "#คงเหลือ"], body, "เลือกสินค้าทางซ้าย แล้วกด Search Stock Report");
+    $("#grid").appendChild(pager(page, pages, (n) => { page = n; paint(); }));
+  };
+  async function loadMoves() {
+    const ids = [...new Set([...chosen, ...[...$("#pgrid").querySelectorAll("tr.csel[data-id]")].map((t) => t.dataset.id)])];
+    if (!ids.length) return toast("เลือกสินค้าในตาราง Product ก่อน", "err");
+    if (ids.length > 300) return toast("เลือกได้ครั้งละไม่เกิน 300 สินค้า", "err");
+    const info = new Map(prods.map((p) => [p.id, p]));
+    const moves = [];
+    for (let i = 0; i < ids.length; i += 40) {
+      const part = ids.slice(i, i + 40);
+      const filter = `branch = ${q($("#f_br").value)} && created >= ${q(utcStart($("#from").value))} && created < ${q(utcEnd($("#to").value))} && (${part.map((x) => `product = ${q(x)}`).join(" || ")})`;
+      moves.push(...(await col("stock_moves").all({ filter, sort: "created", fields: "product,type,qty,balance_after,doc_no,ref_id,created" })));
+    }
+    // one line per document: a sale taken from several lots is several moves
+    const byP = new Map();
+    for (const m of moves) {
+      const arr = byP.get(m.product) || [];
+      const prev = arr[arr.length - 1];
+      if (prev && m.ref_id && prev.ref_id === m.ref_id && prev.rawType === m.type) { prev.qty += m.qty; prev.balance = m.balance_after; }
+      else arr.push({ product: m.product, rawType: m.type, type: MOVE_TYPES[m.type] || m.type, qty: m.qty, balance: m.balance_after, doc_no: m.doc_no, ref_id: m.ref_id, created: m.created });
+      byP.set(m.product, arr);
+    }
+    lines = [];
+    for (const id of ids) {
+      const p = info.get(id) || (await col("products").get(id).catch(() => null)) || { name: id };
+      (byP.get(id) || []).forEach((l, k) => lines.push({ ...l, line: k + 1, name: p.name, pn: p.legacy_pn }));
+    }
+    page = 1;
+    paint();
+  }
+  const goP = () => loadProducts().catch((err) => toast(err.message, "err"));
+  $("#b_sp").addEventListener("click", goP);
+  ["#f_st", "#f_g"].forEach((x) => $(x).addEventListener("change", goP));
+  ["#f_id", "#f_n"].forEach((x) => $(x).addEventListener("keydown", (e) => e.key === "Enter" && goP()));
+  $("#b_sr").addEventListener("click", () => loadMoves().catch((err) => toast(err.message, "err")));
+  $("#b_print").addEventListener("click", () => {
+    if (!lines.length) return toast("ยังไม่มีรายงาน กด Search Stock Report ก่อน", "err");
+    const w = window.open("", "_blank");
+    w.document.write(`<html><head><meta charset="utf-8"><title>Report Stock Card</title><style>body{font:12px sans-serif}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:2px 4px}.n{text-align:right}.grp td{background:#eee;font-weight:700}</style></head><body><h3>รายงานความเคลื่อนไหวของสินค้า · ${esc(branchName(list, $("#f_br").value))} · ${thDate($("#from").value, false)} - ${thDate($("#to").value, false)}</h3>${$("#grid table").outerHTML.replace(/<tr class="sel"/g, "<tr")}</body></html>`);
+    w.document.close();
+    w.print();
+  });
+  $("#b_close").addEventListener("click", () => (location.hash = "#/"));
+  await loadProducts();
+  if (pid) await loadMoves();
 }

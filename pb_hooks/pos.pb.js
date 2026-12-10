@@ -616,7 +616,7 @@ routerAdd(
   "/api/pos/reports/sales",
   (e) => {
     const pos = require(`${__hooks}/lib/pos.js`);
-    pos.need(e.auth, "ReportProfitDayMonthYear", "ไม่มีสิทธิ์ดูรายงานยอดขายและกำไร");
+    if (!["ReportProfitDayMonthYear", "ReportProfit", "ReportSellProduct"].some((k) => pos.can(e.auth, k))) throw new ForbiddenError("ไม่มีสิทธิ์ดูรายงานยอดขายและกำไร");
     const q = e.requestInfo().query || {};
     const from = new Date(new Date((q.from || "2000-01-01") + "T00:00:00Z").getTime() - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
     const to = new Date(new Date((q.to || "2999-12-31") + "T00:00:00Z").getTime() + 86400000 - pos.TH_OFFSET_MS).toISOString().replace("T", " ");
@@ -647,6 +647,21 @@ routerAdd(
 );
 
 // ---------- login log ----------
+// LOG OFF: write the log out time on this person's last open log in (Report LogIn LogOut Time)
+routerAdd(
+  "POST",
+  "/api/pos/logout",
+  (e) => {
+    const rows = $app.findRecordsByFilter("login_logs", "user = {:u} && action = 'login' && logout_at = ''", "-created", 1, 0, { u: e.auth.id });
+    if (rows.length) {
+      rows[0].set("logout_at", new Date().toISOString());
+      $app.save(rows[0]);
+    }
+    return e.json(200, { ok: true });
+  },
+  $apis.requireAuth("users")
+);
+
 onRecordAuthRequest((e) => {
   const SESSION_MS = 4 * 3600 * 1000; // a log in lasts at most 4 hours (handlers cannot see top-level consts)
   // a token refresh (authMethod "") keeps the session but never past 4 hours from the real log in
@@ -660,6 +675,7 @@ onRecordAuthRequest((e) => {
     log.set("user", e.record.id);
     log.set("user_name", e.record.getString("name"));
     log.set("action", "login");
+    log.set("branch", e.record.getString("branch"));
     log.set("ip", e.realIP());
     log.set("agent", String((e.requestInfo().headers || {})["user_agent"] || "").slice(0, 300));
     $app.save(log);

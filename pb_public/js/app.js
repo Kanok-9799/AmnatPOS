@@ -170,8 +170,8 @@ const MENU = [
     ] },
     { t: "Report Sell Service (รายงานเกี่ยวกับการขายบริการ)", sub: [], soon: 2 },
     S("Report Sell By Compare Sale (รายงานเปรียบเทียบยอดขาย ของพนักงานขาย)", 2),
-    { t: "Report Profit (รายงานกำไร เป็นช่วงเวลา)", h: "#/report-sales", p: "ReportProfit" },
-    { t: "Report Profit Daily, Monthly, Yearly (รายงานกำไร รายวัน, รายเดือน, รายปี)", h: "#/report-sales", p: "ReportProfitDayMonthYear" },
+    { t: "Report Profit (รายงานกำไร เป็นช่วงเวลา)", h: "#/report-profit", p: "ReportProfit" },
+    { t: "Report Profit Daily, Monthly, Yearly (รายงานกำไร รายวัน, รายเดือน, รายปี)", h: "#/report-profit-dmy", p: "ReportProfitDayMonthYear" },
     S("Report Vat Buy (รายงานภาษีซื้อ)", 2),
     S("Report Vat Sell (รายงานภาษีขาย)", 2),
     { t: "Report Stock Card (รายงานความเคลื่อนไหวของสินค้าและวัตถุดิบ)", h: "#/moves", p: "ReportStockCard" },
@@ -256,6 +256,8 @@ const ROUTES = {
   "/report-reorder": () => import("./pages/reports.js").then((m) => ({ render: m.renderReorder })),
   "/report-removed": () => import("./pages/reports.js").then((m) => ({ render: m.renderRemoved })),
   "/report-logins": () => import("./pages/reports.js").then((m) => ({ render: m.renderLogins })),
+  "/report-profit": () => import("./pages/reports.js").then((m) => ({ render: m.renderProfit })),
+  "/report-profit-dmy": () => import("./pages/reports.js").then((m) => ({ render: m.renderProfitDMY })),
 };
 
 // placeholder for a SabuySoft menu item that is not built yet
@@ -642,6 +644,7 @@ async function updateNow() {
 }
 
 function logout() {
+  if (auth.token) api("/pos/logout", { method: "POST" }).catch(() => {});
   auth.save(null);
   location.hash = "#/login";
 }
