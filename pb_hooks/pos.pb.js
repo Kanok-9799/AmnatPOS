@@ -255,6 +255,15 @@ routerAdd(
       const creditDays = parseInt(body.credit_days || (customer && customer.getInt("credit_days")) || 0);
       const cashReceived = pos.num(body.cash_received, totals.total);
       if (!isQuote && payMethod === "cash" && cashReceived < totals.total) throw new BadRequestError("รับเงินน้อยกว่ายอดรวม");
+      // Limit Credit Money (จำกัดวงเงินเครดิต) of Data > Customer: past the limit the customer pays cash (SabuySoft)
+      if (!isQuote && payMethod === "credit" && customer && customer.getBool("limit_credit") && customer.getFloat("credit_limit") > 0) {
+        const lim = customer.getFloat("credit_limit");
+        const owe = new DynamicModel({ v: 0 });
+        tx.db().newQuery("SELECT COALESCE(SUM(total - paid_amt), 0) AS v FROM sales WHERE customer = {:c} AND status = 'active' AND paid = 0 AND id != {:o}")
+          .bind({ c: customer.id, o: old ? old.id : "" }).one(owe);
+        const after = pos.r2(owe.v + totals.total);
+        if (after > lim + 0.005) throw new BadRequestError("เกินวงเงินเครดิตของลูกค้า: วงเงิน " + lim.toFixed(2) + " ค้างชำระอยู่ " + pos.r2(owe.v).toFixed(2) + " บิลนี้ " + totals.total.toFixed(2) + " บาท ต้องชำระเป็นเงินสด (หรือแก้วงเงินที่ Data > Customer)");
+      }
       sale.load({
         branch,
         ordered_from: orderedFrom,

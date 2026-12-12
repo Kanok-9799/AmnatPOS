@@ -370,14 +370,117 @@ export async function render(app) {
   $("#b_uedit").addEventListener("click", () => (unitsOf[usel] ? editUnit(unitsOf[usel]) : toast("เลือกหน่วยก่อน", "err")));
   $("#b_udel").addEventListener("click", delUnit);
   $("#b_udef").addEventListener("click", toggleDefault);
-  for (const [id, name] of [["b_multi", "Multi Edit"], ["b_print", "Print"], ["b_xadd", "เพิ่มจาก Excel"], ["b_xedit", "แก้ไขจาก Excel"], ["b_vol", "Extra Volume"], ["b_raw", "Raw Material"]]) {
+  // ---------- Multi Edit = Edit Price (แก้ไขราคา, ส่วนลดสมาชิก) and Print, from the SabuySoft manual ----------
+  // the rows picked with Ctrl + click (or right click > Select All Rows), else the selected row
+  const picked = () => {
+    const rows = [...$$("#pgrid tbody tr.csel")].map((tr) => items[+tr.dataset.i]).filter(Boolean);
+    return rows.length ? rows : cur() ? [cur()] : [];
+  };
+  async function multiEdit() {
+    if (!auth.can("EditProduct")) return toast("ไม่มีสิทธิ์แก้ไขสินค้า (ตั้งที่ Data > Officer > Access Level)", "err");
+    const list = picked();
+    if (!list.length) return toast("เลือกสินค้าก่อน (กด Ctrl ค้างแล้วคลิกเลือกหลายรายการ หรือคลิกขวา > Select All Rows)", "err");
+    const PR = [["price1", "ราคาขาย 1"], ["price2", "ราคาขาย 2"], ["price3", "ราคาขาย 3"], ["price4", "ราคาขาย 4"], ["price5", "ราคาขาย 5"], ["min_price", "ราคาขายต่ำสุด"]];
+    const MD = [["member_disc1", "ส่วนลดสมาชิก 1"], ["member_disc2", "ส่วนลดสมาชิก 2"], ["member_disc3", "ส่วนลดสมาชิก 3"]];
+    const HOW = [["set", "ปรับให้ทุกรายการที่เลือก เป็นราคาเดียวกัน"], ["up", "เพิ่มราคาจากเดิม เป็น %"], ["down", "ลดราคาจากเดิม เป็น %"], ["cost", "ราคาซื้อล่าสุด ก่อน Vat + %"], ["costvat", "ราคาซื้อล่าสุด รวม Vat + %"]];
+    const ROUND = [["none", "ไม่ปัดเศษ"], ["1", "ปัดเป็นจำนวนเต็ม"], ["10u", "ปัดหลักสิบ ขึ้น"], ["10d", "ปัดหลักสิบ ลง"], ["100u", "ปัดหลักร้อย ขึ้น"], ["100d", "ปัดหลักร้อย ลง"], ["1000u", "ปัดหลักพัน ขึ้น"], ["1000d", "ปัดหลักพัน ลง"]];
+    const r = await dialog({
+      title: `แก้ไขราคา, ส่วนลดสมาชิก (Edit Price) · ${list.length.toLocaleString("th-TH")} รายการที่เลือก`,
+      wide: true,
+      body: `<div class="mped">
+        <label class="chk"><input type="checkbox" id="m_p" checked> Edit Price (ปรับราคา)</label>
+        <div class="mp-a">${select("วิธีปรับราคา", "how", HOW, "set", 'id="m_how"')}${select("การปัดเศษ", "round", ROUND, "none", 'id="m_round"')}</div>
+        <table class="mp-t"><thead><tr><th>ปรับ</th><th>ช่องราคา</th><th class="n" id="m_vh">ราคา (บาท)</th></tr></thead><tbody>${PR.map(([k, t], i) => `<tr><td class="c"><input type="checkbox" data-k="${k}" ${i === 0 ? "checked" : ""}></td><td>${t}</td><td><input type="number" step="any" min="0" data-v="${k}" class="n" value="0"></td></tr>`).join("")}</tbody></table>
+        <label class="chk"><input type="checkbox" id="m_d"> Edit Member Discount (ปรับส่วนลดสมาชิก)</label>
+        <table class="mp-t"><thead><tr><th>ปรับ</th><th>ส่วนลด</th><th class="n">%</th></tr></thead><tbody>${MD.map(([k, t]) => `<tr><td class="c"><input type="checkbox" data-dk="${k}"></td><td>${t}</td><td><input type="number" step="any" min="0" max="100" data-dv="${k}" class="n" value="0"></td></tr>`).join("")}</tbody></table>
+        <p class="mut">ถ้าปัดเศษแล้วได้ 0 บาท โปรแกรมจะปัดเป็นจำนวนเต็มแทน (เช่น 755.9 เป็น 756)</p></div>`,
+      buttons: [{ label: "ยกเลิก", value: null }, { label: "✔ OK (แก้ไขรายการสินค้า)", cls: "p", submit: true }],
+      onOpen(dlg) {
+        const head = () => ($("#m_vh", dlg).textContent = $("#m_how", dlg).value === "set" ? "ราคา (บาท)" : "%");
+        $("#m_how", dlg).addEventListener("change", head);
+      },
+      onSubmit(dlg) {
+        const prices = $("#m_p", dlg).checked ? [...dlg.querySelectorAll("[data-k]:checked")].map((c) => [c.dataset.k, Number(dlg.querySelector(`[data-v="${c.dataset.k}"]`).value) || 0]) : [];
+        const discs = $("#m_d", dlg).checked ? [...dlg.querySelectorAll("[data-dk]:checked")].map((c) => [c.dataset.dk, Number(dlg.querySelector(`[data-dv="${c.dataset.dk}"]`).value) || 0]) : [];
+        if (!prices.length && !discs.length) { toast("ติ๊กช่องที่จะปรับก่อน", "err"); return false; }
+        return { prices, discs, how: $("#m_how", dlg).value, round: $("#m_round", dlg).value };
+      },
+    });
+    if (!r) return;
+    const vat = 1 + (Number((await col("settings").first("id != ''").catch(() => null))?.vat_rate ?? 7) / 100);
+    const roundIt = (x) => {
+      if (r.round === "none") return Math.round(x * 100) / 100;
+      if (r.round === "1") return Math.round(x);
+      const step = parseInt(r.round);
+      const y = r.round.endsWith("u") ? Math.ceil(x / step) * step : Math.floor(x / step) * step;
+      return y > 0 ? y : Math.round(x); // never round a price down to 0
+    };
+    const calc = (p, k, v) => {
+      const old = Number(p[k]) || 0;
+      const cost = Number(p.last_buy_cost) || 0;
+      const x = { set: v, up: old * (1 + v / 100), down: old * (1 - v / 100), cost: cost * (1 + v / 100), costvat: cost * vat * (1 + v / 100) }[r.how];
+      return Math.max(0, roundIt(x));
+    };
+    const changes = list.map((p) => ({ p, data: Object.fromEntries([...r.prices.map(([k, v]) => [k, calc(p, k, v)]), ...r.discs]) }));
+    const sample = changes.slice(0, 5).map((c) => `${c.p.name}: ${r.prices.map(([k]) => `${fm(c.p[k])} → ${fm(c.data[k])}`).join(", ")}`).join("\n");
+    if (!(await confirmBox(`ปรับ ${list.length.toLocaleString("th-TH")} รายการ?\n${sample}${list.length > 5 ? "\n..." : ""}`, "ปรับราคา"))) return;
+    const { busyStart, busyEnd } = await import("../busy.js");
+    busyStart();
+    let ok = 0;
+    try {
+      for (const c of changes) { await col("products").update(c.p.id, c.data); ok++; }
+    } catch (err) {
+      toast(`ปรับได้ ${ok} รายการ แล้วติดปัญหา: ${err.message}`, "err");
+    } finally { busyEnd(); }
+    if (ok === changes.length) toast(`ปรับราคาแล้ว ${ok.toLocaleString("th-TH")} รายการ`);
+    await loadPage(page);
+  }
+  // Print (พิมพ์): a price list of the products found (or only the picked ones), Price 1-3, paper 9x5.5 / 9x11 in
+  async function printList() {
+    const r = await dialog({
+      title: "Print (พิมพ์รายการสินค้า)",
+      body: `<div class="g2">
+        <label class="chk"><input type="checkbox" id="pp1" checked> ราคาขาย 1</label><label class="chk"><input type="checkbox" id="pp2"> ราคาขาย 2</label>
+        <label class="chk"><input type="checkbox" id="pp3"> ราคาขาย 3</label><label class="chk"><input type="checkbox" id="pstk"> Stock</label>
+        ${select("ขนาดกระดาษ", "paper", [["s", "9 x 5.5 นิ้ว"], ["l", "9 x 11 นิ้ว"]], "l", 'id="ppaper"')}
+        <label class="chk"><input type="checkbox" id="pborder" checked> Print Border (พิมพ์เส้นตาราง)</label>
+        <label class="chk" style="grid-column:1/-1"><input type="checkbox" id="ponly"> Print Only Select Item (พิมพ์เฉพาะรายการที่เลือก)</label></div>
+        <p class="mut">เลือกเครื่องพิมพ์และดูตัวอย่างก่อนพิมพ์ได้ในหน้าต่างพิมพ์ของเบราว์เซอร์</p>`,
+      buttons: [{ label: "Cancel", value: null }, { label: "🖨 OK (พิมพ์)", cls: "p", submit: true }],
+      onSubmit: (dlg) => ({ p: [1, 2, 3].filter((n) => $("#pp" + n, dlg).checked), stk: $("#pstk", dlg).checked, paper: $("#ppaper", dlg).value, border: $("#pborder", dlg).checked, only: $("#ponly", dlg).checked }),
+    });
+    if (!r) return;
+    let list = r.only ? picked() : lastQuery ? await col("products").all(lastQuery) : items;
+    if (!list.length) return toast("ไม่มีรายการให้พิมพ์ (กด Search ก่อน)", "err");
+    const bq2 = r.stk ? await stockByBranch(list.map((p) => p.id)) : null;
+    const { doPrint } = await import("../print.js");
+    const b = r.border ? "border:1px solid #888;" : "";
+    const td = `style="${b}padding:1px 4px"`;
+    const tdn = `style="${b}padding:1px 4px;text-align:right"`;
+    await doPrint(`<style>@page{size:9in ${r.paper === "s" ? "5.5in" : "11in"};margin:8mm}</style>
+      <div style="font:12px sans-serif"><h3 style="margin:0 0 4px">รายการสินค้า (${list.length.toLocaleString("th-TH")} รายการ) · ${new Date().toLocaleString("th-TH")}</h3>
+      <table style="border-collapse:collapse;width:100%"><thead><tr><th ${td}>ID</th><th ${td}>รหัสสินค้า</th><th ${td}>Barcode</th><th ${td}>ชื่อสินค้า</th><th ${td}>หน่วย</th>${r.stk ? `<th ${tdn}>Stock</th>` : ""}${r.p.map((n) => `<th ${tdn}>ราคาขาย ${n}</th>`).join("")}</tr></thead>
+      <tbody>${list.map((p) => `<tr><td ${tdn}>${p.legacy_pn || ""}</td><td ${td}>${esc(p.code)}</td><td ${td}>${esc(p.barcode)}</td><td ${td}>${esc(p.name)}</td><td ${td}>${esc(p.unit)}</td>${r.stk ? `<td ${tdn}>${fq(stockBranch ? bq2[p.id]?.[stockBranch.id] || 0 : p.stock_qty)}</td>` : ""}${r.p.map((n) => `<td ${tdn}>${fm(p["price" + n])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+  }
+  $("#b_multi").addEventListener("click", () => multiEdit().catch((err) => toast(err.message, "err")));
+  $("#b_print").addEventListener("click", () => printList().catch((err) => toast(err.message, "err")));
+  for (const [id, name] of [["b_xadd", "เพิ่มจาก Excel"], ["b_xedit", "แก้ไขจาก Excel"], ["b_vol", "Extra Volume"], ["b_raw", "Raw Material"]]) {
     $("#" + id).addEventListener("click", () => soon(name));
   }
   $("#b_close").addEventListener("click", () => (history.length > 1 ? history.back() : (location.hash = "#/sell")));
   $("#f_lastbuy")?.addEventListener("change", paintGrid);
   $(".pfilter").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } });
   for (const id of ["f_status", "f_group", "f_brand", "f_limit"]) $("#" + id).addEventListener("change", search);
-  $("#pgrid").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) selectRow(+tr.dataset.i); });
+  // Ctrl + click picks several rows (for Multi Edit / Print Only Select Item), like SabuySoft
+  $("#pgrid").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-i]");
+    if (!tr) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (!$$("#pgrid tbody tr.csel").length && sel >= 0) $(`#pgrid tr[data-i="${sel}"]`)?.classList.add("csel");
+      tr.classList.toggle("csel");
+    }
+    selectRow(+tr.dataset.i);
+  });
   $("#pgrid").addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-i]")) $("#b_edit").click(); });
   $("#ugrid").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-u]"); if (tr) { usel = +tr.dataset.u; paintUnits(); } });
   $("#ugrid").addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-u]")) $("#b_uedit").click(); });

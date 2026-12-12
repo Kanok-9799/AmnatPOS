@@ -131,6 +131,46 @@ const CUSTOMER = {
   parentField: "customer",
 };
 
+// Add new / Edit Customer or Supplier like SabuySoft. Also used by the Select Customer / Select Supplier
+// windows on the Sell and Buy screens. Returns the saved record, or null.
+export async function editContact(collection, c) {
+  const d = collection === "customers" ? CUSTOMER : SUPPLIER;
+  const isCust = collection === "customers";
+  const isNew = !c;
+  c = c || { active: true };
+  const last = isNew ? await col(d.collection).list({ sort: "-legacy_no", perPage: 1, skipTotal: 1, fields: "legacy_no" }) : null;
+  const nextId = (last?.items[0]?.legacy_no || 0) + 1;
+  const data = await dialog({
+    title: isCust ? (isNew ? "เพิ่มรายการลูกค้า ( Add new Customer )" : "แก้ไขรายการลูกค้า ( Edit Customer )") : isNew ? "เพิ่มรายการเจ้าหนี้ ( Add new Supplier )" : "แก้ไขรายการเจ้าหนี้ ( Edit Supplier )",
+    wide: true,
+    body: `<div class="dform">${d.form(c, isNew, nextId)}</div>`,
+    buttons: [{ label: isNew ? "✔ OK (เพิ่ม)" : "✔ OK (แก้ไข)", cls: "p pe-ok", submit: true }, { label: isNew && isCust ? "✖ Close" : "✖ Cancel", value: null, cls: "pe-close" }],
+    onOpen(dlg) {
+      dlg.classList.add("cfdlg", isCust ? "cust" : "sup");
+      dlg.querySelectorAll("[data-soon]").forEach((b) => b.addEventListener("click", () => soon(b.dataset.soon)));
+      const bd = dlg.querySelector("#cf_bd");
+      bd?.addEventListener("change", () => (dlg.querySelector("[name=birthday]").disabled = !bd.checked));
+      const lc = dlg.querySelector("#cf_lc");
+      lc?.addEventListener("change", () => (dlg.querySelector("[name=credit_limit]").disabled = !lc.checked));
+      dlg.querySelectorAll("input.n").forEach((i) => i.addEventListener("focus", () => i.select()));
+    },
+    onSubmit: (dlg) => formData(dlg.querySelector(".dform")),
+  });
+  if (!data) return null;
+  if (data.price_level !== undefined) data.price_level = Number(data.price_level);
+  if ("not_use" in data) { data.active = !data.not_use; delete data.not_use; }
+  if (isCust) {
+    // one Full Address box like SabuySoft: the old split parts are folded into it
+    Object.assign(data, { sub_district: "", district: "", province: "", zipcode: "" });
+    if (!data.limit_credit) data.credit_limit = 0;
+    data.birthday = data.birthday || "";
+    data.member_expire = data.member_expire || "";
+  }
+  const rec = isNew ? await col(d.collection).create({ ...data, active: true, legacy_no: nextId }) : await col(d.collection).update(c.id, data);
+  toast("บันทึกแล้ว");
+  return rec;
+}
+
 export const renderCustomers = (app) => contactWindow(app, CUSTOMER);
 export const renderSuppliers = (app) => contactWindow(app, SUPPLIER);
 
@@ -216,41 +256,9 @@ async function contactWindow(app, d) {
   };
   const open = async (c) => {
     if (!guard()) return;
-    const isNew = !c;
-    c = c || { active: true };
-    const last = isNew ? await col(d.collection).list({ sort: "-legacy_no", perPage: 1, skipTotal: 1, fields: "legacy_no" }) : null;
-    const nextId = (last?.items[0]?.legacy_no || 0) + 1;
-    const data = await dialog({
-      title: isCust ? (isNew ? "เพิ่มรายการลูกค้า ( Add new Customer )" : "แก้ไขรายการลูกค้า ( Edit Customer )") : isNew ? "เพิ่มรายการเจ้าหนี้ ( Add new Supplier )" : "แก้ไขรายการเจ้าหนี้ ( Edit Supplier )",
-      wide: true,
-      body: `<div class="dform">${d.form(c, isNew, nextId)}</div>`,
-      buttons: [{ label: isNew ? "✔ OK (เพิ่ม)" : "✔ OK (แก้ไข)", cls: "p pe-ok", submit: true }, { label: isNew && isCust ? "✖ Close" : "✖ Cancel", value: null, cls: "pe-close" }],
-      onOpen(dlg) {
-        dlg.classList.add("cfdlg", isCust ? "cust" : "sup");
-        dlg.querySelectorAll("[data-soon]").forEach((b) => b.addEventListener("click", () => soon(b.dataset.soon)));
-        const bd = dlg.querySelector("#cf_bd");
-        bd?.addEventListener("change", () => (dlg.querySelector("[name=birthday]").disabled = !bd.checked));
-        const lc = dlg.querySelector("#cf_lc");
-        lc?.addEventListener("change", () => (dlg.querySelector("[name=credit_limit]").disabled = !lc.checked));
-        dlg.querySelectorAll("input.n").forEach((i) => i.addEventListener("focus", () => i.select()));
-      },
-      onSubmit: (dlg) => formData(dlg.querySelector(".dform")),
-    });
-    if (!data) return;
-    if (data.price_level !== undefined) data.price_level = Number(data.price_level);
-    if ("not_use" in data) { data.active = !data.not_use; delete data.not_use; }
-    if (isCust) {
-      // one Full Address box like SabuySoft: the old split parts are folded into it
-      Object.assign(data, { sub_district: "", district: "", province: "", zipcode: "" });
-      if (!data.limit_credit) data.credit_limit = 0;
-      data.birthday = data.birthday || "";
-      data.member_expire = data.member_expire || "";
-    }
-    if (isNew) {
-      const rec = await col(d.collection).create({ ...data, active: true, legacy_no: nextId });
-      $("#f_name").value = rec.name;
-    } else await col(d.collection).update(c.id, data);
-    toast("บันทึกแล้ว");
+    const rec = await editContact(d.collection, c);
+    if (!rec) return;
+    if (!c) $("#f_name").value = rec.name;
     await search();
   };
   const cancel = async () => {
