@@ -17,7 +17,10 @@ routerAdd(
     const out = toString($os.cmd("bash", script, "check").combinedOutput()).trim();
     const get = (k) => ((out.match(new RegExp(k + "=(\\S+)")) || [])[1] || "");
     const autoUntil = require(`${__hooks}/lib/autoupdate.js`).until();
-    return e.json(200, { supported: true, current: get("current"), latest: get("latest"), ref: get("ref"), raw: get("latest") ? "" : out, autoUntil });
+    // the version name carries the date and time of the version (owner's ask), read from GitHub
+    const ver = require(`${__hooks}/lib/version.js`);
+    const current = get("current"), latest = get("latest");
+    return e.json(200, { supported: true, current, latest, current_date: ver.commitDate(current), latest_date: current === latest ? ver.commitDate(current) : ver.commitDate(latest), ref: get("ref"), raw: latest ? "" : out, autoUntil });
   },
   $apis.requireAuth("users")
 );
@@ -82,7 +85,7 @@ routerAdd(
     try {
       const f = `${__hooks}/../VERSION`;
       version = toString($os.readFile(f)).trim();
-      versionDate = new Date($os.stat(f).modTime().unix() * 1000).toISOString();
+      versionDate = require(`${__hooks}/lib/version.js`).commitDate(version) || new Date($os.stat(f).modTime().unix() * 1000).toISOString();
     } catch (_) {}
     const rows = arrayOf(new DynamicModel({ file: "", applied: 0 }));
     $app.db().newQuery("SELECT file, applied FROM _migrations ORDER BY applied DESC, file DESC LIMIT 1").all(rows);

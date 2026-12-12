@@ -1,6 +1,6 @@
 // Company / VAT / bill numbering, change password (staff: pages/officer.js)
 import { api, auth, col, login } from "../api.js";
-import { $, esc, thDate, table, dialog, toast, field, checkbox, select, formData, confirmBox, VAT_TYPES } from "../ui.js";
+import { $, esc, thDate, verName, table, dialog, toast, field, checkbox, select, formData, confirmBox, VAT_TYPES } from "../ui.js";
 import { getSettings, paper, printTwice } from "../print.js";
 
 const DOC_TYPES = [
@@ -121,7 +121,7 @@ export async function renderUpdateDetail(app) {
   $("#udlog").innerHTML = r.items.map((c) => {
     const lines = c.message.split("\n").map((l) => l.trimEnd()).filter((l) => l && !/^(Co-Authored-By|Claude-Session|Signed-off-by):/i.test(l));
     const [title, ...rest] = lines;
-    return `<div class="udv"><b>Version ${esc(c.sha)} (${esc(thDate(c.date, false))})</b><div class="udt">- ${esc(title || "")}</div>${rest.map((l) => `<div class="udl">${esc(l.replace(/^[-*]\s*/, "- "))}</div>`).join("")}</div>`;
+    return `<div class="udv"><b>Version ${esc(verName(c.sha, c.date))}</b><div class="udt">- ${esc(title || "")}</div>${rest.map((l) => `<div class="udl">${esc(l.replace(/^[-*]\s*/, "- "))}</div>`).join("")}</div>`;
   }).join("") || "ยังไม่มีข้อมูล";
 }
 
@@ -146,7 +146,6 @@ export async function renderUpdate(app) {
     st.textContent = "ไม่มีสิทธิ์อัปเดตโปรแกรม (Access Level: Can Update Program)";
     return;
   }
-  const short = (x) => (x && x !== "unknown" ? x.slice(0, 7) : "ไม่ทราบ");
   let info;
   try {
     info = await api("/pos/update");
@@ -180,9 +179,11 @@ export async function renderUpdate(app) {
     }
   });
   const same = info.current === info.latest;
-  $("#ulatest").textContent = short(info.latest);
-  $("#ucur").textContent = short(info.current);
-  st.innerHTML = `เวอร์ชันที่ใช้อยู่: <b>${esc(short(info.current))}</b> · ล่าสุด: <b>${esc(short(info.latest))}</b> (${esc(info.ref)})<br>${
+  const curName = verName(info.current, info.current_date);
+  const latestName = verName(info.latest, info.latest_date);
+  $("#ulatest").textContent = latestName;
+  $("#ucur").textContent = curName;
+  st.innerHTML = `เวอร์ชันที่ใช้อยู่: <b>${esc(curName)}</b> · ล่าสุด: <b>${esc(latestName)}</b> (${esc(info.ref)})<br>${
     same ? '<span class="ok">ใช้เวอร์ชันล่าสุดอยู่แล้ว</span>' : '<span class="low">มีเวอร์ชันใหม่</span>'
   }`;
   btn.disabled = same;
