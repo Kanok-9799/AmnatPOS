@@ -1111,3 +1111,23 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 .udlog .udv { margin-bottom: 12px; }
 .udlog .udt { padding-left: 18px; }
 .udlog .udl { padding-left: 36px; color: #333; white-space: pre-wrap; }
+
+/* Select Customer / Select Supplier (pick.js pickContact), like SabuySoft's window from Sell / Buy */
+dialog.selcdlg:has(.selc.lemon) { background: #fafad2; }
+dialog.selcdlg:has(.selc.peach) { background: #fdebd8; }
+.selc .sgrid { max-height: 56vh; min-height: 360px; border-color: #9aa; }
+.selc .sgrid:focus { outline: none; }
+.selp td.z { color: #bbb; }
+.selp td.addr { max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
+.selp tr.void td { color: #c00; }
+/* Sell: member level above the customer name (SabuySoft) */
+.sell .lbrow .mlevel { color: #c00; font-weight: 700; font-size: 12px; margin-left: 6px; }
+/* Products > Multi Edit = Edit Price (แก้ไขราคา, ส่วนลดสมาชิก) */
+.mped { display: grid; gap: 6px; }
+.mped .mp-a { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mped .mp-t { border-collapse: collapse; }
+.mped .mp-t th, .mped .mp-t td { padding: 2px 6px; border: 1px solid #ddd; }
+.mped .mp-t input.n { width: 120px; text-align: right; }
+.mped label.chk { display: flex; gap: 6px; align-items: center; font-weight: 700; }
+.mped label.chk input { width: auto; }
+.mped .mp-t input { padding: 1px 4px; height: 22px; }

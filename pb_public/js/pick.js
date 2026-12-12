@@ -70,7 +70,9 @@ async function productRefs() {
   return refsCache;
 }
 
-export async function pickProduct(initial = "", { showCost = false } = {}) {
+// onPick: the Sell screen's Add (เพิ่มสินค้า) like SabuySoft: OK / double click / Enter adds the product and the
+// window stays open for more, until Close.
+export async function pickProduct(initial = "", { showCost = false, onPick = null } = {}) {
   let chosen = null;
   const refs = await productRefs();
   const canCost = auth.can("CanViewCost");
@@ -115,6 +117,7 @@ export async function pickProduct(initial = "", { showCost = false } = {}) {
       const cost = () => canCost && $("#p_cost", dlg)?.checked;
       const paint = () => $$("tr", tbody).forEach((tr, i) => { tr.classList.toggle("sel", i === sel); if (i === sel) tr.scrollIntoView({ block: "nearest" }); });
       const choose = (i) => {
+        if (onPick) { if (rows[i]) Promise.resolve(onPick(rows[i])).then(() => toast(`เพิ่ม ${rows[i].name} แล้ว · เลือกต่อได้ หรือกด Close`, "ok")).catch((e) => toast(e.message, "err")); return; }
         chosen = rows[i];
         if (chosen) dlg.querySelector(".dlg-btns button").click();
       };
@@ -187,7 +190,11 @@ export async function pickProduct(initial = "", { showCost = false } = {}) {
       tbody.addEventListener("dblclick", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) choose(+tr.dataset.i); });
       $("#pu", dlg).addEventListener("click", (e) => { const tr = e.target.closest("tr[data-u]"); if (tr) { usel = +tr.dataset.u; paintUnits(); } });
       // OK picks the selected product (the dialog's own OK button)
-      dlg.querySelector(".dlg-btns").addEventListener("click", (e) => { if (!e.target.closest("button.p") || chosen) return; if (rows[sel]) chosen = rows[sel]; else { e.stopPropagation(); toast("เลือกสินค้าก่อน", "err"); } }, true);
+      dlg.querySelector(".dlg-btns").addEventListener("click", (e) => {
+        if (!e.target.closest("button.p") || chosen) return;
+        if (onPick && rows[sel]) { e.stopPropagation(); return choose(sel); }
+        if (rows[sel]) chosen = rows[sel]; else { e.stopPropagation(); toast("เลือกสินค้าก่อน", "err"); }
+      }, true);
       // product and unit buttons: the same dialogs as Data > Product
       const run = (fn) => () => fn().catch((err) => toast(err.message, "err"));
       const P = () => import("./pages/products.js");
@@ -208,7 +215,7 @@ export async function pickProduct(initial = "", { showCost = false } = {}) {
 }
 
 // Select Service (เลือกบริการ), like SabuySoft: Service Name / Product Group / Status, the list, Add / Edit / Cancel, OK.
-export async function pickService() {
+export async function pickService({ onPick = null } = {}) {
   let chosen = null;
   const groups = await col("product_groups").all({ sort: "name" }).catch(() => []);
   const H = ["รหัสบริการ", "ชื่อบริการ", "#ราคาขาย 1", "#ราคาขาย 2", "#ราคาขาย 3", "#ราคาขาย 4", "#ราคาขาย 5", "กลุ่มสินค้า", "Hot Product", "Status", "Create Officer", "Create Time"];
@@ -232,7 +239,10 @@ export async function pickService() {
       let rows = [];
       let sel = 0;
       const paint = () => $$("tr", tbody).forEach((tr, i) => { tr.classList.toggle("sel", i === sel); if (i === sel) tr.scrollIntoView({ block: "nearest" }); });
-      const choose = (i) => { chosen = rows[i]; if (chosen) dlg.querySelector(".dlg-btns button").click(); };
+      const choose = (i) => {
+        if (onPick) { if (rows[i]) { onPick(rows[i]); toast(`เพิ่ม ${rows[i].name} แล้ว · เลือกต่อได้ หรือกด Close`, "ok"); } return; }
+        chosen = rows[i]; if (chosen) dlg.querySelector(".dlg-btns button").click();
+      };
       const load = async () => {
         const parts = [];
         input.value.trim().split(/\s+/).filter(Boolean).forEach((w) => parts.push(`name ~ ${q(w)}`));
@@ -257,7 +267,11 @@ export async function pickService() {
       });
       tbody.addEventListener("click", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) { sel = +tr.dataset.i; paint(); } });
       tbody.addEventListener("dblclick", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) choose(+tr.dataset.i); });
-      dlg.querySelector(".dlg-btns").addEventListener("click", (e) => { if (!e.target.closest("button.p") || chosen) return; if (rows[sel]) chosen = rows[sel]; else { e.stopPropagation(); toast("เลือกบริการก่อน", "err"); } }, true);
+      dlg.querySelector(".dlg-btns").addEventListener("click", (e) => {
+        if (!e.target.closest("button.p") || chosen) return;
+        if (onPick && rows[sel]) { e.stopPropagation(); return choose(sel); }
+        if (rows[sel]) chosen = rows[sel]; else { e.stopPropagation(); toast("เลือกบริการก่อน", "err"); }
+      }, true);
       const run = (fn) => () => fn().catch((err) => toast(err.message, "err"));
       const X = () => import("./pages/extended.js");
       $("#s_add", dlg).addEventListener("click", run(async () => { const r = await (await X()).serviceDialog(null, groups); if (r) { input.value = r.name; await load(); } }));
@@ -269,52 +283,146 @@ export async function pickService() {
   return chosen;
 }
 
-// Generic contact picker for customers / suppliers
+// Select Customer / Select Supplier (เลือกลูกค้า / เลือกผู้จำหน่าย), like SabuySoft's window from the Sell
+// and Buy screens: the same search fields as Data > Customer / Supplier, then Search (ค้นหา); the Customer
+// Detail grid (100 a page + mouse wheel); Add (เพิ่ม) a new one right here; OK, a double click, or Enter on
+// the picked row confirms. Close leaves without choosing.
+const fullAddr = (c) => [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
+const idn = (n) => (n ? Number(n).toLocaleString("en-US") : "");
+const zc = (v, dec = 2) => `<td class="n${Number(v) ? "" : " z"}">${dec ? fm(v) : Number(v || 0)}</td>`;
+const CONTACT = {
+  customers: {
+    title: "Select Customer (เลือกลูกค้า)",
+    noun: "ลูกค้า",
+    bg: "lemon",
+    filters: `<label class="w3">Customer Name (ชื่อลูกค้า)<input id="k_name" autocomplete="off"></label>
+      <label class="w2">Tel (เบอร์โทร)<input id="k_tel" autocomplete="off"></label>
+      <label class="w2">Mobile (เบอร์มือถือ)<input id="k_mobile" autocomplete="off"></label>
+      <label class="w3">Address (ที่อยู่)<input id="k_addr" autocomplete="off"></label>
+      <label class="w3">Default Contact Name (ชื่อผู้ติดต่อ)<input id="k_contact" autocomplete="off"></label>
+      </div><div class="sprow">
+      <label class="w3">Customer Barcode<input id="k_barcode" autocomplete="off"></label>
+      <label class="w3">Customer Code (รหัสลูกค้า)<input id="k_code" autocomplete="off"></label>`,
+    fields: [["k_name", "name"], ["k_tel", "tel"], ["k_mobile", "mobile"], ["k_contact", "contact"], ["k_barcode", "barcode"], ["k_code", "code"]],
+    caption: "Customer Detail (รายการลูกค้า)",
+    heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Mobile (เบอร์มือถือ)", "Tel (เบอร์โทรศัพท์)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก"],
+    row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td>`,
+    can: () => auth.can("AddCustomer"),
+  },
+  suppliers: {
+    title: "Select Supplier (เลือกผู้จำหน่าย)",
+    noun: "ผู้จำหน่าย",
+    bg: "peach",
+    filters: `<label class="w3">Supplier Name (ชื่อเจ้าหนี้)<input id="k_name" autocomplete="off"></label>
+      <label class="w2">Supplier Code<input id="k_code" autocomplete="off"></label>`,
+    fields: [["k_name", "name"], ["k_code", "code"]],
+    caption: "Supplier Detail (รายการเจ้าหนี้)",
+    heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "เลขผู้เสียภาษี", "ที่อยู่"],
+    row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td><td>${esc(c.tax_id)}</td><td class="addr">${esc(c.address)}</td>`,
+    can: () => auth.can("AddSupplier"),
+  },
+};
+
 export async function pickContact(collection, title) {
+  const d = CONTACT[collection];
   let chosen = null;
+  const th = (h) => (h[0] === "#" ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`);
   await dialog({
-    title,
+    title: title && !/^เลือก(ลูกค้า|ผู้จำหน่าย)$/.test(title) ? `${d.title} · ${title}` : d.title,
     wide: true,
-    body: `<input id="cq" placeholder="พิมพ์ชื่อ รหัส หรือเบอร์โทร" autofocus>
-      <div class="tw" style="max-height:60vh"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>โทร</th><th class="n">เครดิต (วัน)</th>${collection === "customers" ? '<th class="n">ระดับราคา</th>' : ""}</tr></thead><tbody id="cr"></tbody></table></div>${pageBar("cpg")}`,
-    buttons: [{ label: "ปิด", value: null }],
+    body: `<div class="selp selc ${d.bg}">
+      <div class="sprow">${d.filters}
+        <label class="w3">Limit Search (จำกัดการค้นหา)<select id="k_lim">${opts(LIMITS, "")}</select></label>
+        <label class="w3">Status<select id="k_st">${opts(STATUS_P, "1")}</select></label>
+      </div>
+      <div class="spcap"><span>${esc(d.caption)}</span><span id="kcnt">0 รายการ</span></div>
+      <div class="tw sgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
+      ${pageBar("kpg")}
+      <div class="spbtns"><button type="button" id="k_add" class="ic"><i class="g">✚</i> Add (เพิ่ม)</button><button type="button" id="k_edit" class="ic"><i>✎</i> Edit (แก้ไข)</button><span class="sp"></span><button type="button" id="k_search" class="ic">🔍 Search (ค้นหา)</button></div>
+    </div>`,
+    buttons: [{ label: "⏻ Close", value: null }, { label: "✔ OK", value: "ok", cls: "p" }],
     onOpen(dlg) {
-      const input = $("#cq", dlg);
-      const tbody = $("#cr", dlg);
+      dlg.classList.add("selpdlg", "selcdlg");
+      const tbody = $("#kr", dlg);
       let rows = [];
       let sel = 0;
       const paint = () => $$("tr", tbody).forEach((tr, i) => { tr.classList.toggle("sel", i === sel); if (i === sel) tr.scrollIntoView({ block: "nearest" }); });
-      const choose = (i) => {
-        chosen = rows[i];
-        if (chosen) dlg.querySelector(".dlg-btns button").click();
+      const choose = (i) => { chosen = rows[i]; if (chosen) dlg.querySelector(".dlg-btns button").click(); };
+      const v = (id) => ($("#" + id, dlg)?.value || "").trim();
+      const filter = () => {
+        const parts = [];
+        if (v("k_st")) parts.push(`active = ${v("k_st") === "1"}`);
+        for (const [id, f] of d.fields) v(id).split(/\s+/).filter(Boolean).forEach((w) => parts.push(`${f} ~ ${q(w)}`));
+        v("k_addr").split(/\s+/).filter(Boolean).forEach((w) => parts.push(`(address ~ ${q(w)} || sub_district ~ ${q(w)} || district ~ ${q(w)} || province ~ ${q(w)} || zipcode ~ ${q(w)})`));
+        return parts.join(" && ");
       };
       const load = async (page = 1) => {
-        const t = input.value.trim();
-        const filter = "active = true" + (t ? ` && (name ~ ${q(t)} || code ~ ${q(t)} || tel ~ ${q(t)} || mobile ~ ${q(t)})` : "");
-        const r = await col(collection).list({ filter, sort: "name", page, perPage: PER });
+        const lim = Number(v("k_lim")) || 0;
+        const maxPage = lim ? Math.ceil(lim / PER) : 0;
+        page = maxPage ? Math.min(page, maxPage) : page;
+        const r = await col(collection).list({ filter: filter(), sort: "name", page, perPage: PER });
+        if (maxPage && r.totalPages > maxPage) { r.totalPages = maxPage; r.totalItems = Math.min(r.totalItems, lim); }
+        if (lim && page === maxPage) r.items = r.items.slice(0, lim - (page - 1) * PER);
         pg.set(r);
         rows = r.items;
         sel = 0;
+        $("#kcnt", dlg).textContent = `${r.totalItems.toLocaleString("th-TH")} รายการ`;
         tbody.innerHTML = rows.length
-          ? rows.map((c, i) => `<tr class="click" data-i="${i}"><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td>${esc(c.tel || c.mobile)}</td><td class="n">${c.credit_days || 0}</td>${collection === "customers" ? `<td class="n">${c.price_level || 1}</td>` : ""}</tr>`).join("")
-          : `<tr><td colspan="5" class="mut">ไม่พบข้อมูล</td></tr>`;
+          ? rows.map((c, i) => `<tr class="click ${c.active ? "" : "void"}" data-i="${i}">${d.row(c)}</tr>`).join("")
+          : `<tr><td colspan="${d.heads.length}" class="mut">ไม่พบ${d.noun} (กด Add เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
         paint();
       };
-      const pg = pickPaging(dlg, "cpg", load);
-      const search = debounce(() => load(1), 200);
-      input.addEventListener("input", search);
-      input.addEventListener("keydown", (e) => {
+      const pg = pickPaging(dlg, "kpg", load);
+      const run = () => load(1).catch((e) => toast(e.message, "err"));
+      const search = debounce(run, 250);
+      dlg.querySelectorAll(".sprow input").forEach((el) => el.addEventListener("input", search));
+      dlg.querySelectorAll(".sprow select").forEach((el) => el.addEventListener("change", run));
+      $("#k_search", dlg).addEventListener("click", run);
+      dlg.querySelectorAll(".sprow input").forEach((el) => el.addEventListener("keydown", (e) => {
         if (e.key === "PageDown") { e.preventDefault(); pg.go(pg.page + 1); }
         if (e.key === "PageUp") { e.preventDefault(); pg.go(pg.page - 1); }
-        if (e.key === "ArrowDown") { if (sel >= rows.length - 1 && pg.page < pg.pages) { e.preventDefault(); return pg.go(pg.page + 1); } sel = Math.min(rows.length - 1, sel + 1); paint(); e.preventDefault(); }
-        if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); paint(); e.preventDefault(); }
+        if (e.key === "ArrowDown") { e.preventDefault(); if (sel >= rows.length - 1 && pg.page < pg.pages) return pg.go(pg.page + 1); sel = Math.min(rows.length - 1, sel + 1); paint(); }
+        if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
         if (e.key === "Enter") { e.preventDefault(); choose(sel); }
+      }));
+      // a click picks the row; OK, a double click or Enter confirms (SabuySoft)
+      tbody.addEventListener("click", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) { sel = +tr.dataset.i; paint(); tbody.closest(".tw").focus(); } });
+      tbody.addEventListener("dblclick", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) choose(+tr.dataset.i); });
+      const tw = tbody.closest(".tw");
+      tw.tabIndex = -1;
+      tw.addEventListener("keydown", (e) => {
+        if (e.target.closest("input,select")) return;
+        if (e.key === "Enter") { e.preventDefault(); choose(sel); }
+        if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(rows.length - 1, sel + 1); paint(); }
+        if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
       });
-      tbody.addEventListener("click", (e) => {
-        const tr = e.target.closest("tr[data-i]");
-        if (tr) choose(+tr.dataset.i);
+      dlg.querySelector(".dlg-btns").addEventListener("click", (e) => { if (!e.target.closest("button.p") || chosen) return; if (rows[sel]) chosen = rows[sel]; else { e.stopPropagation(); toast(`เลือก${d.noun}ก่อน`, "err"); } }, true);
+      // Add (เพิ่ม): a new customer / supplier from this window (SabuySoft); it is picked once saved
+      const C = () => import("./pages/contacts.js");
+      $("#k_add", dlg).addEventListener("click", async () => {
+        if (!d.can()) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
+        try {
+          const rec = await (await C()).editContact(collection, null);
+          if (!rec) return;
+          for (const [id] of d.fields) $("#" + id, dlg).value = "";
+          if ($("#k_addr", dlg)) $("#k_addr", dlg).value = "";
+          $("#k_name", dlg).value = rec.name;
+          await load(1);
+          const i = rows.findIndex((r) => r.id === rec.id);
+          if (i >= 0) { sel = i; paint(); }
+        } catch (err) { toast(err.message, "err"); }
       });
-      search();
+      $("#k_edit", dlg).addEventListener("click", async () => {
+        const c = rows[sel];
+        if (!c) return toast(`เลือก${d.noun}ก่อน`, "err");
+        if (!auth.can(collection === "customers" ? "EditCustomer" : "EditSupplier")) return toast("ไม่มีสิทธิ์ (ตั้งที่ Data > Officer > Access Level)", "err");
+        try {
+          const rec = await (await C()).editContact(collection, await col(collection).get(c.id));
+          if (rec) { await load(pg.page); const i = rows.findIndex((r) => r.id === rec.id); if (i >= 0) { sel = i; paint(); } }
+        } catch (err) { toast(err.message, "err"); }
+      });
+      $("#k_name", dlg).focus();
+      run();
     },
   });
   return chosen;

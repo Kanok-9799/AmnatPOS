@@ -285,6 +285,6 @@ document.addEventListener("contextmenu", (e) => {
 document.addEventListener("click", (e) => {
   if (gridMenu && !gridMenu.contains(e.target)) closeGridMenu();
   const tb = e.target.closest?.("tbody");
-  if (tb && !gridMenu?.contains(e.target)) tb.querySelectorAll("tr.csel").forEach((r) => r.classList.remove("csel")); // a click on a row ends Select All Rows
+  if (tb && !e.ctrlKey && !e.metaKey && !gridMenu?.contains(e.target)) tb.querySelectorAll("tr.csel").forEach((r) => r.classList.remove("csel")); // a click on a row ends Select All Rows
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeGridMenu(); });

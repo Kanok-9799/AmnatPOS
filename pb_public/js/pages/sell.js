@@ -133,7 +133,7 @@ export async function render(app) {
       <div class="head pane" data-pane="1">
         <button type="button" id="custCodeBtn" class="custcode">[F4] Barcode<br>ลูกค้า</button>
         <button type="button" id="custBtn" class="custbtn">Customer</button>
-        <div class="c-name"><div class="lbrow"><label>ลูกค้า</label><input id="point" value="0.00 Point" disabled></div><input id="cust" class="blue"></div>
+        <div class="c-name"><div class="lbrow"><label>ลูกค้า</label><span id="mlevel" class="mlevel"></span><input id="point" value="0.00 Point" disabled></div><input id="cust" class="blue"></div>
         <div class="c-inv"><label>Invoice No. <span class="auto-chk"><input type="checkbox" id="autono" ${editing ? "" : "checked"}> Auto</span></label>
           <input id="docno" class="blue" value="${editing ? esc(editing.doc_no) : ""}" ${editing ? "" : "disabled"}></div>
         <div class="c-date"><label>DateTime (วันที่)</label><input id="billdate" type="datetime-local" value="${editing ? localDT(editing.date) : ""}" ${auth.can("ChangeSellDate") ? 'title="เว้นว่าง = เวลาตอนกดบันทึก"' : "disabled title=\"ไม่มีสิทธิ์เปลี่ยนวันที่บิล\""}></div>
@@ -345,6 +345,19 @@ export async function render(app) {
   async function onAuto() {
     let text = autoEl.value.trim();
     if (!text) return;
+    // SabuySoft: "+15" Enter sets the quantity for the next scan; "*500" Enter adds a service line of 500
+    const plus = text.match(/^\+\s*(\d+(?:\.\d+)?)$/);
+    if (plus) { autoEl.value = ""; qtyEl.value = plus[1]; status(`จำนวน -> ${plus[1]}`); return; }
+    const star = text.match(/^\*\s*(\d+(?:\.\d+)?)$/);
+    if (star) {
+      autoEl.value = "";
+      const price = Number(star[1]);
+      s.lines.push({ kind: "text", name: "ค่าบริการ", unit: "", qty: 1, price, disc_pct: 0, vat: true, note: "" });
+      selIdx = s.lines.length - 1;
+      status(`เพิ่มบริการ -> ${fm(price)}`);
+      paintRows();
+      return;
+    }
     let qty = Number(qtyEl.value) || 1;
     // "5*8850001" = 5 pieces of that barcode
     const m = text.match(/^(\d+(?:\.\d+)?)\s*[*xX]\s*(.+)$/);
@@ -400,10 +413,20 @@ export async function render(app) {
     $("#lvl").value = s.price_level;
     $("#credit").value = s.credit_days;
     $("#dpct").value = s.discount_pct;
+    paintMember();
     paintDetails();
-    loadShipAddrs();
+    loadShipAddrs(true);
     status(c ? `ลูกค้า -> ${c.name}` : "ลูกค้าเงินสด");
     repriceAll();
+  }
+  // a member customer: the level shows above the name (SabuySoft), with the expiry date
+  function paintMember() {
+    const c = s.customer;
+    const lv = c?.member_level || "";
+    const exp = c?.member_expire ? String(c.member_expire).slice(0, 10) : "";
+    const expired = exp && exp < new Date().toISOString().slice(0, 10);
+    $("#mlevel").textContent = lv ? `สมาชิกระดับ ${lv}${expired ? " (หมดอายุแล้ว)" : ""}` : "";
+    $("#mlevel").title = exp ? `หมดอายุ ${exp}` : "";
   }
   // Detail 2 / Detail 3 fields <-> state
   const DETAIL = ["bill_tax_id", "bill_rd_branch", "bill_address", "bill_tel", "ship_address", "ship_contact", "ship_tel", "ship_date", "ship_note", "term_payment", "incoterms", "ship_mode", "port_loading", "port_discharge", "origin_country"];
@@ -417,9 +440,15 @@ export async function render(app) {
     if (s.salesperson && $("#salesperson").querySelector(`option[value="${s.salesperson}"]`)) $("#salesperson").value = s.salesperson;
   }
   let shipAddrs = [];
-  async function loadShipAddrs() {
+  // pick = true when a customer was just chosen: their ใช้บ่อย (default) shipping address is used (SabuySoft)
+  async function loadShipAddrs(pick = false) {
     shipAddrs = s.customer ? await col("customer_addresses").all({ filter: `customer = ${q(s.customer.id)} && active = true`, sort: "-use_default,legacy_id" }).catch(() => []) : [];
     $("#shipPick").innerHTML = `<option value="">- จัดส่งที่เดียวกับที่อยู่ลูกค้าที่ใช้เปิดบิล -</option>` + shipAddrs.map((a, i) => `<option value="${i}">${esc(a.label || a.address)}</option>`).join("");
+    const def = pick ? shipAddrs.findIndex((a) => a.use_default) : shipAddrs.findIndex((a) => a.address && a.address === s.ship_address);
+    if (def >= 0) {
+      $("#shipPick").value = String(def);
+      if (pick) { const a = shipAddrs[def]; s.ship_address = a.address || ""; s.ship_contact = a.contact || ""; s.ship_tel = a.tel || ""; paintDetails(); saveDraft(); }
+    }
   }
   // [F4] Barcode ลูกค้า: scan or type the customer's barcode / code
   async function customerByCode() {
@@ -470,7 +499,7 @@ export async function render(app) {
     const l = s.lines[selIdx] || s.lines[s.lines.length - 1];
     if (!l || l.kind !== "product") return toast("เลือกบรรทัดสินค้าก่อน แล้วกด Last Sell Price");
     const filter = `product = ${q(l.product.id)} && sale.status = "active"` + (s.customer ? ` && sale.customer = ${q(s.customer.id)}` : "");
-    const r = await col("sale_items").list({ filter, sort: "-created", perPage: 10, skipTotal: 1, expand: "sale" });
+    const r = await col("sale_items").list({ filter, sort: "-created", perPage: 5, skipTotal: 1, expand: "sale" }); // the last 5 prices (SabuySoft)
     await dialog({
       title: `ราคาขายล่าสุด: ${l.product.name}${s.customer ? " ให้ " + s.customer.name : ""}`,
       wide: true,
@@ -485,14 +514,18 @@ export async function render(app) {
   // Add Service: pick from Data > Service (บริการ), price by the bill's price level; the amount can be changed
   async function addText() {
     // Select Service like SabuySoft; the price follows the bill's price level and can be changed in the grid
-    const v = await pickService();
-    if (!v) return autoEl.focus();
-    const lvl = s.price_level || 1;
-    const price = v["price" + lvl] || v.price1 || 0;
-    s.lines.push({ kind: "text", name: v.name, unit: "", qty: 1, price, disc_pct: 0, vat: true, note: "" });
-    selIdx = s.lines.length - 1;
-    status(`เพิ่มบริการ ->${v.name} ${fm(price)}`);
-    paintRows();
+    // several services can be picked before Close (SabuySoft)
+    await pickService({
+      onPick: (v) => {
+        const lvl = s.price_level || 1;
+        const price = v["price" + lvl] || v.price1 || 0;
+        s.lines.push({ kind: "text", name: v.name, unit: "", qty: 1, price, disc_pct: 0, vat: true, note: "" });
+        selIdx = s.lines.length - 1;
+        status(`เพิ่มบริการ ->${v.name} ${fm(price)}`);
+        paintRows();
+      },
+    });
+    autoEl.focus();
   }
 
   async function save() {
@@ -617,6 +650,7 @@ export async function render(app) {
     $("#dcash").value = s.discount_cash;
     $("#cpct").value = s.charge_pct;
     if (!editing) { dateTouched = false; $("#billdate").value = localDT(new Date().toISOString()); }
+    paintMember();
     paintDetails();
     loadShipAddrs();
     status("");
@@ -685,18 +719,35 @@ export async function render(app) {
     status(`${d > 0 ? "เพิ่ม" : "ลด"}จำนวน ->${lineText(l)}`);
     paintRows();
   }
+  // Edit (แก้ไข) like SabuySoft: name (service), quantity, unit [F2], price before discount, discount %
   async function editSel() {
     const l = needSel();
     if (!l) return;
     const i = selIdx;
+    const isP = l.kind === "product";
+    const unitOpts = isP ? [{ name: l.product.unit, factor: 1 }, ...l.units] : [];
     const r = await dialog({
-      title: `Edit: ${l.kind === "product" ? l.product.name : l.name}`,
-      body: `<div class="g2"><label>จำนวนขาย<input name="qty" type="number" step="any" min="0" value="${l.qty}" autofocus></label>
+      title: `Edit (แก้ไข): ${isP ? l.product.name : l.name}`,
+      body: `<div class="g2">${isP ? "" : `<label style="grid-column:1/-1">ชื่อบริการที่จะขาย<input name="name" value="${esc(l.name)}" required></label>`}
+        <label>จำนวนขาย<input name="qty" type="number" step="any" min="0" value="${l.qty}" autofocus></label>
+        <label>หน่วย [F2]${isP ? `<select name="unit">${unitOpts.map((x) => `<option ${x.name === l.unit ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : `<input name="unit" value="${esc(l.unit || "")}">`}</label>
         <label>ราคาก่อนลด<input name="price" type="number" step="any" min="0" value="${l.price}"></label>
-        <label>ส่วนลด %<input name="disc_pct" type="number" step="any" min="0" max="100" value="${l.disc_pct || 0}" ${l.kind === "product" ? "" : "disabled"}></label>
-        <label>หมายเหตุ<input name="note" value="${esc(l.note || "")}"></label></div>`,
+        <label>ส่วนลด %<input name="disc_pct" type="number" step="any" min="0" max="100" value="${l.disc_pct || 0}" ${isP ? "" : "disabled"}></label>
+        <label style="grid-column:1/-1">หมายเหตุ<input name="note" value="${esc(l.note || "")}"></label></div>`,
       buttons: [{ label: "ยกเลิก", value: null }, { label: "ตกลง", cls: "p", submit: true }],
-      onSubmit: (dlg) => ({ qty: Number($("[name=qty]", dlg).value) || 0, price: Number($("[name=price]", dlg).value) || 0, disc_pct: Number($("[name=disc_pct]", dlg).value) || 0, note: $("[name=note]", dlg).value }),
+      onOpen(dlg) {
+        // F2 jumps to the unit box; a new unit brings that unit's price
+        dlg.addEventListener("keydown", (e) => { if (e.key === "F2") { e.preventDefault(); e.stopPropagation(); $("[name=unit]", dlg).focus(); } });
+        if (isP) $("[name=unit]", dlg).addEventListener("change", (e) => { $("[name=price]", dlg).value = priceFor({ ...l, unit: e.target.value }); });
+      },
+      onSubmit: (dlg) => ({
+        ...(isP ? {} : { name: $("[name=name]", dlg).value.trim() || l.name }),
+        unit: $("[name=unit]", dlg).value,
+        qty: Number($("[name=qty]", dlg).value) || 0,
+        price: Number($("[name=price]", dlg).value) || 0,
+        disc_pct: Number($("[name=disc_pct]", dlg).value) || 0,
+        note: $("[name=note]", dlg).value,
+      }),
     });
     if (!r) return;
     Object.assign(l, r);
@@ -785,9 +836,9 @@ export async function render(app) {
     status(`นำเข้า ${d.lines.length} รายการจาก ${rec.doc_no}`);
     paintRows();
   });
+  // Add (เพิ่มสินค้า) like SabuySoft: pick several products one after another, then Close
   $("#addBtn").addEventListener("click", async () => {
-    const p = await pickProduct("");
-    if (p) await addProduct(p, null, Number(qtyEl.value) || 1);
+    await pickProduct("", { onPick: (p) => addProduct(p, null, Number(qtyEl.value) || 1) });
     qtyEl.value = 1;
     autoEl.focus();
   });

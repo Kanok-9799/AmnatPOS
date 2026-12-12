@@ -344,8 +344,9 @@ export async function render(app) {
   async function lastBuyPrice() {
     const l = selected();
     if (!l) return toast("เลือกรายการก่อน", "err");
-    const items = await col("purchase_items").all({ filter: `product = ${q(l.product.id)} && purchase.status = "active"`, sort: "-purchase.date", expand: "purchase.supplier", perPage: 20 }).catch(() => []);
-    const rows = items.slice(0, 20).map((i) => `<tr class="click" data-p="${i.price_before_disc}" data-d="${i.disc_pct}" data-u="${esc(i.unit)}"><td>${thDate(i.expand?.purchase?.date, false)}</td><td>${esc(i.expand?.purchase?.doc_no || "")}</td><td>${esc(i.expand?.purchase?.expand?.supplier?.name || "")}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price_before_disc)}</td><td class="n">${i.disc_pct ? fq(i.disc_pct) : ""}</td><td class="n">${fm(i.price)}</td><td class="n">${fm(i.unit_cost, 4)}</td></tr>`);
+    const items = await col("purchase_items").list({ filter: `product = ${q(l.product.id)} && purchase.status = "active"` + (s.supplier ? ` && purchase.supplier = ${q(s.supplier.id)}` : ""), sort: "-purchase.date", expand: "purchase.supplier", perPage: 5, skipTotal: 1 }).then((r) => r.items).catch(() => []);
+    // the last 5 buys, of the chosen supplier when one is chosen (SabuySoft manual)
+    const rows = items.slice(0, 5).map((i) => `<tr class="click" data-p="${i.price_before_disc}" data-d="${i.disc_pct}" data-u="${esc(i.unit)}"><td>${thDate(i.expand?.purchase?.date, false)}</td><td>${esc(i.expand?.purchase?.doc_no || "")}</td><td>${esc(i.expand?.purchase?.expand?.supplier?.name || "")}</td><td class="n">${fq(i.qty)}</td><td>${esc(i.unit)}</td><td class="n">${fm(i.price_before_disc)}</td><td class="n">${i.disc_pct ? fq(i.disc_pct) : ""}</td><td class="n">${fm(i.price)}</td><td class="n">${fm(i.unit_cost, 4)}</td></tr>`);
     let pick = null;
     await dialog({
       title: `Last Buy Price: ${l.product.name}`,
@@ -464,7 +465,8 @@ export async function render(app) {
   $("#qtyBtn").addEventListener("click", () => { qtyEl.focus(); qtyEl.select(); });
   $("#supBtn").addEventListener("click", chooseSupplier);
   $("#sup").addEventListener("click", chooseSupplier);
-  $("#addBtn").addEventListener("click", async () => { const p = await pickProduct(autoEl.value.trim(), { showCost: true }); if (p) addProduct(p, null, Number(qtyEl.value) || 1); });
+  // Add (เพิ่มสินค้า): several products can be picked before Close (SabuySoft manual)
+  $("#addBtn").addEventListener("click", async () => { await pickProduct(autoEl.value.trim(), { showCost: true, onPick: (p) => addProduct(p, null, Number(qtyEl.value) || 1) }); });
   $("#codeBtn").addEventListener("click", addByCode);
   $("#xlsBtn").addEventListener("click", () => addFromExcel().catch((err) => toast(err.message, "err")));
   $("#editBtn").addEventListener("click", editLine);
