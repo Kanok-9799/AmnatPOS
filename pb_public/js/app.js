@@ -1,6 +1,6 @@
 import "./busy.js"; // the "กำลังประมวลผล" sign for anything slower than 1 second
 import { api, auth, login, refreshAuth, googleProvider, startGoogleLogin, finishGoogleLogin } from "./api.js";
-import { $, $$, esc, toast, dialog } from "./ui.js";
+import { $, $$, esc, toast, dialog, verName } from "./ui.js";
 import { branches, homeBranch, workBranch, setWorkBranch, switchableBranches } from "./branch.js";
 import { openSmartMenu } from "./smartmenu.js";
 
@@ -655,7 +655,7 @@ async function showAbout() {
   const d = (iso) => (iso ? new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "numeric", year: "numeric" }) : "");
   dialog({
     title: "About AmnatPOS",
-    body: `<div class="aboutwin"><img src="img/app-logo.png" alt=""><div><b>AmnatPOS</b><br>Program Version ${esc(a.version ? a.version.slice(0, 7) : "ไม่ทราบ (เครื่องทดสอบ)")} ${a.version_date ? `( ${d(a.version_date)} )` : ""}<br>Database Version ${esc(a.db_version || "-")} ${a.db_date ? `( ${d(a.db_date)} )` : ""}<br>ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด</div></div>`,
+    body: `<div class="aboutwin"><img src="img/app-logo.png" alt=""><div><b>AmnatPOS</b><br>Program Version ${esc(a.version ? verName(a.version, a.version_date) : "ไม่ทราบ (เครื่องทดสอบ)")}<br>Database Version ${esc(a.db_version || "-")} ${a.db_date ? `( ${d(a.db_date)} )` : ""}<br>ระบบขายหน้าร้านบนเว็บ สำหรับ บริษัท อำนาจวัสดุก่อสร้าง จำกัด</div></div>`,
     buttons: [{ label: "⏻ Close", value: null }],
   });
 }

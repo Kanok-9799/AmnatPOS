@@ -288,3 +288,13 @@ document.addEventListener("click", (e) => {
   if (tb && !e.ctrlKey && !e.metaKey && !gridMenu?.contains(e.target)) tb.querySelectorAll("tr.csel").forEach((r) => r.classList.remove("csel")); // a click on a row ends Select All Rows
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeGridMenu(); });
+
+/** Version name with date and time (Bangkok, Buddhist year) like backup files: 2569-12-12-1123 (e0b832a) */
+export function verName(sha, iso) {
+  const short = sha && sha !== "unknown" ? String(sha).slice(0, 7) : "";
+  if (!iso) return short || "ไม่ทราบ";
+  const t = new Date(new Date(iso).getTime() + 7 * 3600 * 1000);
+  const p = (n) => String(n).padStart(2, "0");
+  const name = `${t.getUTCFullYear() + 543}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}-${p(t.getUTCHours())}${p(t.getUTCMinutes())}`;
+  return short ? `${name} (${short})` : name;
+}
