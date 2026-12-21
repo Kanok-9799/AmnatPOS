@@ -46,6 +46,26 @@ export const debounce = (fn, ms = 250) => {
   };
 };
 
+// Every popup gets an X at its top-right corner. It acts like Esc (the dialog's own "cancel"
+// handler decides what closing means), so no page has to add it itself.
+const showModal0 = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () {
+  if (!this.querySelector(":scope > .dlg-x, .smm-x")) {
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "dlg-x";
+    x.tabIndex = -1; // never the first focus: Enter must not close the window
+    x.title = "ปิด (Esc)";
+    x.textContent = "✕";
+    x.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (this.dispatchEvent(new Event("cancel", { cancelable: true }))) this.close();
+    });
+    this.appendChild(x);
+  }
+  return showModal0.call(this);
+};
+
 // Modal dialog. `body` is HTML; buttons: [{label, value, cls}]. Resolves with the button value
 // (or null on Esc). If `onOpen` is given it gets the dialog element.
 export function dialog({ title, body, buttons = [{ label: "ปิด", value: null }], wide = false, onOpen, onSubmit }) {

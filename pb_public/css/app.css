@@ -89,6 +89,15 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .dlg-body .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .dlg-body .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .dlg-btns { display: flex; gap: 8px; justify-content: flex-end; }
+/* long popups: only the body scrolls, the title and the OK/Close buttons always stay in view */
+dialog[open]:has(> form > .dlg-body) { display: flex; flex-direction: column; overflow: hidden; }
+dialog > form:has(> .dlg-body) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+dialog > form > h3, dialog > form > .dlg-btns { flex: 0 0 auto; }
+dialog > form > .dlg-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+dialog > form > h3 { padding-right: 34px; }
+/* the X at the top-right corner of every popup (added by ui.js) */
+dialog > .dlg-x { position: absolute; top: 4px; right: 4px; z-index: 5; width: 30px; height: 30px; padding: 0; border: 1px solid #c9c9c9; border-radius: 6px; background: #fff; color: #555; font-size: 16px; line-height: 1; cursor: pointer; }
+dialog > .dlg-x:hover { background: var(--red, #d32f2f); border-color: var(--red, #d32f2f); color: #fff; }
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 100; max-width: 90vw; }
 #toast.on { opacity: 1; }
 #toast.err { background: var(--red); }
