@@ -299,7 +299,7 @@ export async function render(app) {
           <td>${unitSel}</td>
           <td class="n"><input type="number" step="any" min="0" data-f="price" data-i="${i}" value="${Number(l.price).toFixed(2)}" style="width:90px"></td>
           <td class="n disc"><input type="number" step="any" min="0" max="100" data-f="disc_pct" data-i="${i}" value="${Number(l.disc_pct || 0).toFixed(2)}" style="width:64px" ${isP ? "" : "disabled"}></td>
-          <td class="n after">${fm(c.price)}</td>
+          <td class="n after"><input type="number" step="any" min="0" data-f="after" data-i="${i}" value="${Number(c.price).toFixed(2)}" style="width:90px" ${isP ? "" : "disabled"}></td>
           <td class="n amt">${fm(c.amount)}</td>
           <td><input data-f="note" data-i="${i}" value="${esc(l.note || "")}" style="width:110px"></td>
           <td class="c">${isP ? `<input type="checkbox" data-f="dec" data-i="${i}" ${l.dec ? "checked" : ""}>` : ""}</td>
@@ -678,7 +678,12 @@ export async function render(app) {
     if (i === undefined) return;
     const l = s.lines[+i];
     const f = el.dataset.f;
-    if (["qty", "price", "disc_pct"].includes(f)) l[f] = Number(el.value) || 0;
+    if (f === "after") {
+      // ราคาหลังลด typed in: work out the discount % from the price (a higher price just becomes the price)
+      const v = Math.max(0, Number(el.value) || 0);
+      if (v >= l.price || !(l.price > 0)) { l.price = v; l.disc_pct = 0; }
+      else l.disc_pct = (1 - v / l.price) * 100;
+    } else if (["qty", "price", "disc_pct"].includes(f)) l[f] = Number(el.value) || 0;
     else if (f === "dec") l.dec = el.checked;
     else l[f] = el.value;
     if (f === "qty" && !l.dec && l.qty % 1 !== 0) toast("บรรทัดนี้ขายเป็นทศนิยมไม่ได้ ติ๊ก \"จำนวนเป็นทศนิยมได้\" ก่อน", "err");
@@ -689,6 +694,32 @@ export async function render(app) {
       if (src?.min_price && l.price < src.min_price) toast(`ต่ำกว่าราคาขั้นต่ำ ${fm(src.min_price)}`, "err");
     }
     paintRows();
+    goNext();
+  });
+  // Enter in a bill line: จำนวนขาย -> ราคาก่อนลด -> ส่วนลด % -> ราคาหลังลด -> จำนวนขาย of the next line;
+  // after the last line, back to Auto Input for the next product
+  const ORDER = ["qty", "price", "disc_pct", "after"];
+  let nextFocus = null;
+  const goNext = () => {
+    if (!nextFocus) return;
+    const { i, f } = nextFocus;
+    nextFocus = null;
+    const el = rowsEl.querySelector(`[data-i="${i}"][data-f="${f}"]`);
+    if (!el) return autoEl.focus();
+    el.focus();
+    el.select?.();
+  };
+  rowsEl.addEventListener("keydown", (e) => {
+    const el = e.target;
+    if (e.key !== "Enter" || !ORDER.includes(el.dataset?.f)) return;
+    e.preventDefault();
+    const i = +el.dataset.i;
+    const enabled = (row, f) => { const x = rowsEl.querySelector(`[data-i="${row}"][data-f="${f}"]`); return x && !x.disabled; };
+    let row = i, k = ORDER.indexOf(el.dataset.f);
+    do { k++; if (k >= ORDER.length) { k = 0; row++; } } while (row < s.lines.length && !enabled(row, ORDER[k]));
+    nextFocus = row < s.lines.length ? { i: row, f: ORDER[k] } : { i: -1, f: "" };
+    if (el.value !== el.defaultValue) el.blur(); // the browser's own change event saves it, repaints, then moves on
+    else goNext();
   });
   rowsEl.addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-row]");
