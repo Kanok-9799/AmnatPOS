@@ -289,6 +289,30 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeGridMenu(); });
 
+// Enter = double click on the picked row, everywhere: click (or arrow to) a row in any list, then Enter does
+// what a double click does (Select Product puts it on the bill, lists open the bill or edit window).
+// Works on the list last clicked; its row marked .sel wins (arrow keys move it), else the clicked row.
+let enterBody = null;
+let enterRow = null;
+document.addEventListener("click", (e) => {
+  const tr = e.target.closest?.("tbody tr");
+  enterBody = tr ? tr.parentElement : null;
+  enterRow = tr;
+}, true);
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  if (!enterBody?.isConnected) return;
+  const t = e.target;
+  if (t?.closest?.("input,select,textarea,button,a[href],[contenteditable=true],summary")) return;
+  const dlgs = [...document.querySelectorAll("dialog[open]")];
+  const top = dlgs[dlgs.length - 1];
+  if (top ? !top.contains(enterBody) : false) return;
+  const row = enterBody.querySelector(":scope > tr.sel") || (enterRow?.isConnected && enterRow.parentElement === enterBody ? enterRow : null);
+  if (!row) return;
+  e.preventDefault();
+  (row.cells[0] || row).dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, view: window }));
+});
+
 /** Version name with date and time (Bangkok, Buddhist year) like backup files: 2569-12-12-1123 (e0b832a) */
 export function verName(sha, iso) {
   const short = sha && sha !== "unknown" ? String(sha).slice(0, 7) : "";
