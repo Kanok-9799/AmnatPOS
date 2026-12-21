@@ -12,8 +12,15 @@ REPO="${AMNATPOS_UPDATE_REPO:-Kanok-9799/AmnatPOS}"
 REF="${AMNATPOS_UPDATE_REF:-main}"
 CUR="$(cat "$APP/VERSION" 2>/dev/null || echo unknown)"
 
+# the newest commit of $REF. Asked the way git does (github.com, no hourly limit) because api.github.com
+# allows only 60 questions an hour per server and then answers 403; the API is only the fallback.
 latest() {
-  curl -fsS -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/$REPO/commits/$REF"
+  local sha
+  sha="$(curl -fsS "https://github.com/$REPO.git/info/refs?service=git-upload-pack" 2>/dev/null | tr '\0' '\n' | grep -a " refs/heads/$REF\$" | head -1 | cut -c5-44 || true)"
+  if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+    sha="$(curl -fsS -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/$REPO/commits/$REF")"
+  fi
+  echo "$sha"
 }
 
 case "${1:-check}" in
