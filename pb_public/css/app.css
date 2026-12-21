@@ -119,6 +119,17 @@ dialog > .dlg-x:hover { background: var(--red, #d32f2f); border-color: var(--red
 .sell .modes button { border-radius: 999px; padding: 2px 12px; font-size: 13px; }
 .sell .modes button.on { background: var(--hd); color: #fff; border-color: var(--hd); font-weight: 700; }
 .sell .modes button:disabled { opacity: .4; cursor: default; }
+/* sell page tabs หน้าขาย 1..5 (owner: open up to 5 sell pages, show which page is on screen) */
+.sell .btabs { display: flex; gap: 2px; align-items: flex-end; margin-left: 10px; }
+.sell .btab { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #b9b9b9; border-bottom: 0; border-radius: 3px 3px 0 0; background: #e6e6e6; padding: 2px 6px 2px 10px; cursor: pointer; font-size: 13px; user-select: none; }
+.sell .btab:hover { background: #f4f4f4; }
+.sell .btab.on { background: var(--red); color: #fff; border-color: var(--red); font-weight: 700; }
+.sell .btab .bcnt { font-style: normal; font-size: 11px; background: #fff; color: var(--red); border-radius: 8px; padding: 0 5px; line-height: 15px; font-weight: 700; }
+.sell .btab:not(.on) .bcnt { background: var(--red); color: #fff; }
+.sell .btab .bx { font-weight: 700; padding: 0 3px; border-radius: 2px; line-height: 1; opacity: .7; }
+.sell .btab .bx:hover { opacity: 1; background: rgba(0,0,0,.18); }
+.sell .badd { border-radius: 3px 3px 0 0; border-bottom: 0; padding: 2px 8px; font-size: 12px; background: #fff; color: var(--red); border-color: #d9a3a3; }
+.sell .badd:disabled { opacity: .45; cursor: default; }
 .sell .hotbtn { margin-left: auto; background: #10e0f0; color: #0645ad; border: 1px solid #0aa; line-height: 1.1; padding: 3px 10px; }
 .sell .head { background: var(--pink); border: 1px solid #e4b3c3; padding: 6px 8px; display: grid; gap: 4px 8px; align-items: end;
   grid-template-columns: 112px 88px 150px 130px 130px 200px 190px 1fr 1fr 100px 100px; }
