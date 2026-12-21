@@ -14,6 +14,33 @@ const localDT = (iso) => {
 };
 
 const DRAFT_KEY = "amnatpos.sell.draft";
+// Several sell pages open side by side (owner: up to 5), shown as tabs "หน้าขาย 1..5" above the bill.
+// Each page keeps its own draft; page 1 uses the old draft key so a bill in progress is kept after the update.
+const TABS_KEY = "amnatpos.sell.tabs";
+const MAX_TABS = 5;
+const draftKey = (n) => (n === 1 ? DRAFT_KEY : `${DRAFT_KEY}.${n}`);
+const readDraft = (n) => {
+  try {
+    return JSON.parse(localStorage.getItem(draftKey(n)) || "null");
+  } catch {
+    return null;
+  }
+};
+function loadTabs() {
+  try {
+    const t = JSON.parse(localStorage.getItem(TABS_KEY) || "null");
+    const open = [...new Set((t?.open || []).map(Number).filter((n) => n >= 1 && n <= MAX_TABS))].sort((a, b) => a - b);
+    if (open.length) return { open, active: open.includes(t.active) ? t.active : open[0] };
+  } catch {}
+  return { open: [1], active: 1 };
+}
+const saveTabs = (t) => localStorage.setItem(TABS_KEY, JSON.stringify(t));
+const freeTab = (t) => [1, 2, 3, 4, 5].find((n) => !t.open.includes(n)) || 0;
+// address of a sell page: its own kind of document (sale / delivery / quotation) comes with it
+const tabHash = (n) => {
+  const mode = readDraft(n)?.mode;
+  return `#/sell?${mode === "quote" || mode === "delivery" ? `mode=${mode}&` : ""}tab=${n}`;
+};
 
 export async function render(app) {
   let deliveries = []; // Data > Domestic Delivery, for Detail 2
@@ -74,6 +101,31 @@ export async function render(app) {
     }
     return d;
   }
+  // which sell page (tab) this is; 0 = editing a saved bill or turning a quotation into a bill (no tabs)
+  let tabs = null;
+  let myTab = 0;
+  if (!editId && !quoteId) {
+    tabs = loadTabs();
+    const want = Number(qs.get("tab"));
+    if (want >= 1 && want <= MAX_TABS) {
+      if (!tabs.open.includes(want)) tabs.open.push(want);
+      tabs.active = want;
+    }
+    // Sell View > Clone goes to a new page when the current one already has a bill in progress
+    if (cloneId && readDraft(tabs.active)?.lines?.length) {
+      const n = freeTab(tabs);
+      if (!n) {
+        toast(`เปิดหน้าขายครบ ${MAX_TABS} หน้าแล้ว ปิดหน้าที่ไม่ใช้ก่อน`, "err");
+        location.replace("#/sell");
+        return;
+      }
+      tabs.open.push(n);
+      tabs.active = n;
+    }
+    tabs.open.sort((a, b) => a - b);
+    saveTabs(tabs);
+    myTab = tabs.active;
+  }
   let s = blank();
   let editing = null;
   let fromQuote = null; // quotation being turned into a bill
@@ -96,14 +148,16 @@ export async function render(app) {
     s.mode = urlMode;
   } else {
     try {
-      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      const d = readDraft(myTab);
       if (d && d.lines?.length) s = Object.assign(blank(), d);
     } catch {}
     s.mode = urlMode;
   }
 
   const saveDraft = () => {
-    if (!editing && !fromQuote) localStorage.setItem(DRAFT_KEY, JSON.stringify(s));
+    if (!myTab || editing || fromQuote) return;
+    localStorage.setItem(draftKey(myTab), JSON.stringify(s));
+    paintTabs();
   };
 
   // the bill's branch: an edited bill keeps its own, a new bill uses the branch picked in File > เปลี่ยนสาขา
@@ -127,6 +181,7 @@ export async function render(app) {
         <button type="button" data-tab="2">Detail 2</button>
         <button type="button" data-tab="3">Detail 3 (ส่งออก)</button>
       </div>
+      ${myTab ? `<div class="btabs" id="btabs" role="tablist" title="เปิดหน้าขายซ้อนกันได้ ${MAX_TABS} หน้า สลับหน้าด้วย Alt+1..5"></div>` : ""}
       <button type="button" id="hotBtn" class="hotbtn">[F7] Show<br>Hot Product</button>
     </div>
     <div class="panes">
@@ -620,7 +675,15 @@ export async function render(app) {
   }
 
   function afterSave() {
-    localStorage.removeItem(DRAFT_KEY);
+    if (myTab) localStorage.removeItem(draftKey(myTab));
+    // a finished bill closes its page when other sell pages are open; the last page stays, empty
+    if (myTab && !fromQuote && !editing && tabs.open.length > 1) {
+      tabs.open = tabs.open.filter((n) => n !== myTab);
+      tabs.active = tabs.open[0];
+      saveTabs(tabs);
+      location.replace(tabHash(tabs.active));
+      return;
+    }
     if (fromQuote) {
       location.hash = "#/sell";
       return;
@@ -947,7 +1010,7 @@ export async function render(app) {
     if (!(await confirmBox("ล้างรายการทั้งหมดในหน้าขาย?", "ล้าง"))) return;
     logRemoved(s.lines);
     s = blank();
-    localStorage.removeItem(DRAFT_KEY);
+    if (myTab) localStorage.removeItem(draftKey(myTab));
     resetHeader();
     paintRows();
     autoEl.focus();
@@ -958,8 +1021,80 @@ export async function render(app) {
   let dateTouched = !!editing;
   $("#billdate").addEventListener("change", () => (dateTouched = true));
   const clock = setInterval(() => { if (!$("#billdate")) return clearInterval(clock); if (!dateTouched && document.activeElement?.id !== "billdate") $("#billdate").value = localDT(new Date().toISOString()); }, 20000);
+  // sell page tabs: หน้าขาย 1..5, the number shows which page is on screen
+  function paintTabs() {
+    const box = $("#btabs");
+    if (!box) return;
+    const fresh = loadTabs(); // another page of this browser may have changed the list
+    tabs.open = fresh.open.includes(myTab) ? fresh.open : [...fresh.open, myTab].sort((a, b) => a - b);
+    box.innerHTML =
+      tabs.open
+        .map((n) => {
+          const d = n === myTab ? s : readDraft(n);
+          const cnt = d?.lines?.length || 0;
+          const tip = `หน้าขาย ${n}${d?.customer_name ? " · " + d.customer_name : ""} · ${cnt} รายการ${d?.mode === "quote" ? " · ใบเสนอราคา" : d?.mode === "delivery" ? " · ใบส่งของ" : ""}`;
+          return `<span class="btab${n === myTab ? " on" : ""}" role="tab" aria-selected="${n === myTab}" data-btab="${n}" title="${esc(tip)}">
+            <span class="bl">หน้าขาย ${n}${d?.mode === "quote" ? " (เสนอราคา)" : d?.mode === "delivery" ? " (ส่งของ)" : ""}</span>${cnt ? `<i class="bcnt">${cnt}</i>` : ""}${tabs.open.length > 1 ? `<b class="bx" data-bclose="${n}" title="ปิดหน้าขาย ${n}">×</b>` : ""}</span>`;
+        })
+        .join("") +
+      `<button type="button" class="badd" id="btabAdd" ${tabs.open.length >= MAX_TABS ? "disabled" : ""} title="${tabs.open.length >= MAX_TABS ? `เปิดได้สูงสุด ${MAX_TABS} หน้า` : "เปิดหน้าขายใหม่ (บิลใหม่อีกหน้า)"}">+ เปิดหน้าขาย</button>`;
+  }
+  function goTab(n) {
+    if (n === myTab) return autoEl.focus();
+    saveDraft();
+    tabs = loadTabs();
+    if (!tabs.open.includes(n)) return;
+    tabs.active = n;
+    saveTabs(tabs);
+    location.replace(tabHash(n));
+  }
+  function addTab() {
+    saveDraft();
+    tabs = loadTabs();
+    const n = freeTab(tabs);
+    if (!n) return toast(`เปิดได้สูงสุด ${MAX_TABS} หน้าขาย`, "err");
+    localStorage.removeItem(draftKey(n));
+    tabs.open = [...tabs.open, n].sort((a, b) => a - b);
+    tabs.active = n;
+    saveTabs(tabs);
+    location.replace(`#/sell?tab=${n}`);
+  }
+  async function closeTab(n) {
+    const lines = n === myTab ? s.lines : readDraft(n)?.lines || [];
+    if (lines.length && !(await confirmBox(`ปิดหน้าขาย ${n}? รายการ ${lines.length} รายการในหน้านี้จะถูกล้าง`, "ปิดหน้าขาย"))) return;
+    logRemoved(lines);
+    localStorage.removeItem(draftKey(n));
+    tabs = loadTabs();
+    tabs.open = tabs.open.filter((x) => x !== n);
+    if (!tabs.open.length) tabs.open = [1];
+    if (n !== myTab) {
+      saveTabs(tabs);
+      paintTabs();
+      return autoEl.focus();
+    }
+    tabs.active = tabs.open.filter((x) => x < n).pop() || tabs.open[0];
+    saveTabs(tabs);
+    location.replace(tabHash(tabs.active));
+  }
+  $("#btabs")?.addEventListener("click", (e) => {
+    const x = e.target.closest("[data-bclose]");
+    if (x) return closeTab(Number(x.dataset.bclose)).catch((err) => toast(err.message, "err"));
+    if (e.target.closest("#btabAdd")) return addTab();
+    const t = e.target.closest("[data-btab]");
+    if (t) goTab(Number(t.dataset.btab));
+  });
+  // another browser tab/window of this machine opened or closed a sell page
+  const onStorage = (e) => { if (e.key === TABS_KEY) paintTabs(); };
+  window.addEventListener("storage", onStorage);
+
   const onKey = (e) => {
     if (document.querySelector("dialog[open]")) return;
+    // Alt+1..5: go to sell page 1..5
+    if (myTab && e.altKey && !e.ctrlKey && !e.metaKey && /^[1-5]$/.test(e.key)) {
+      e.preventDefault();
+      goTab(Number(e.key));
+      return;
+    }
     const map = {
       F3: () => { qtyEl.focus(); qtyEl.select(); },
       F4: customerByCode,
@@ -987,7 +1122,13 @@ export async function render(app) {
 
   resetHeader();
   paintRows();
+  paintTabs();
+  // title line: which sell page is on screen
+  if (myTab && $("#wtitle")?.textContent) {
+    $("#wtitle").textContent = $("#wtitle").textContent.replace(/\]$/, ` · หน้าขาย ${myTab}]`);
+    document.title = document.title.replace(/\]$/, ` · หน้าขาย ${myTab}]`);
+  }
   autoEl.focus();
   if (editing) toast(`กำลังแก้ไขบิล ${editing.doc_no} บันทึกแล้วจะได้เลขเดิม (แก้ไขครั้งที่ ${editing.edit_count + 1})`);
-  return () => { document.removeEventListener("keydown", onKey); clearInterval(clock); };
+  return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("storage", onStorage); clearInterval(clock); };
 }
