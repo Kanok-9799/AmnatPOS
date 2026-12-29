@@ -35,18 +35,67 @@ export function makePager(id, go, scrollEl) {
  */
 export function wheelPaging(box, opts) {
   const step = wheelStepper(opts);
-  for (const el of [box, ...(opts.extra || [])]) el.addEventListener("wheel", (e) => step(e, box), { passive: true });
+  for (const el of [box, ...(opts.extra || [])]) {
+    el.addEventListener("wheel", (e) => step(e, box), { passive: true });
+    touchPaging(el, () => ({ ...opts, box }));
+  }
 }
 
-function wheelStepper({ page, pages, go, quick = false }) {
-  const NEED = quick ? 50 : 300; // wheel distance past the end (about three notches of a mouse wheel; quick: one)
-  const REST = quick ? 250 : 800;
-  let push = 0;
-  let restUntil = 0;
-  let busy = false;
+/**
+ * The same with a finger (phone, tablet): at the end of the list, drag up and let go to open the next page; at the
+ * top, drag down for the page before. In the middle of a list the finger scrolls it as usual, and dragging on past
+ * its end turns the page too. Sideways always scrolls.
+ * get(e) gives { box, page, pages, go, quick } for the touched list, or null.
+ */
+function touchPaging(el, get) {
+  let t = null;
+  const hint = makeHint();
+  el.addEventListener("touchstart", (e) => {
+    const o = e.touches.length === 1 ? get(e) : null;
+    if (!o || o.pages() <= 1) return (t = null);
+    const { box } = o;
+    t = { o, x: e.touches[0].clientX, y: e.touches[0].clientY, dir: 0, from: null, ready: false };
+    t.edge = (dir) => (dir > 0 ? box.scrollTop + box.clientHeight >= box.scrollHeight - 2 : box.scrollTop <= 1);
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (!t) return;
+    if (e.touches.length !== 1) return (t = null);
+    const y = e.touches[0].clientY;
+    if (!t.dir) {
+      const dx = e.touches[0].clientX - t.x;
+      const dy = y - t.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+      const dir = dy < 0 ? 1 : -1;
+      if (Math.abs(dx) > Math.abs(dy) || (dir > 0 ? t.o.page() >= t.o.pages() : t.o.page() <= 1)) return (t = null);
+      t.dir = dir;
+      if (t.edge(dir)) t.from = t.y;
+      t.held = t.from !== null; // nothing to scroll: this drag is ours
+    }
+    if (t.held && e.cancelable) e.preventDefault(); // no pull-to-refresh while turning a page
+    if (!t.edge(t.dir)) t.from = null;
+    else if (t.from === null) t.from = y; // the list just reached its end: count from here
+    t.ready = t.from !== null && (t.from - y) * t.dir >= (t.o.quick ? 40 : 80);
+    if (t.from === null) return;
+    const to = t.o.page() + t.dir;
+    hint(t.o.box, t.ready ? `ปล่อยนิ้วเพื่อไปหน้า ${to}` : `ลากต่อเพื่อไปหน้า ${to}`);
+  }, { passive: false });
+  el.addEventListener("touchend", async () => {
+    const g = t;
+    t = null;
+    if (!g?.ready) return;
+    const to = g.o.page() + g.dir;
+    hint(g.o.box, `หน้า ${to}`);
+    await g.o.go(to);
+    g.o.box.scrollTop = g.dir > 0 ? 0 : g.o.box.scrollHeight;
+  });
+  el.addEventListener("touchcancel", () => (t = null));
+}
+
+// a short note over the bottom of a list, gone after 0.9 s
+function makeHint() {
   let hint = null;
   let hintTimer = 0;
-  const showHint = (box, text) => {
+  return (box, text) => {
     if (!hint) {
       hint = document.createElement("div");
       hint.className = "wheelhint";
@@ -62,6 +111,15 @@ function wheelStepper({ page, pages, go, quick = false }) {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => (hint.hidden = true), 900);
   };
+}
+
+function wheelStepper({ page, pages, go, quick = false }) {
+  const NEED = quick ? 50 : 300; // wheel distance past the end (about three notches of a mouse wheel; quick: one)
+  const REST = quick ? 250 : 800;
+  let push = 0;
+  let restUntil = 0;
+  let busy = false;
+  const showHint = makeHint();
   return async (e, box) => {
     if (busy || !e.deltaY || pages() <= 1 || Date.now() < restUntil) return;
     const down = e.deltaY > 0;
@@ -117,6 +175,13 @@ export function wheelForPager(el, page, pages, go) {
     },
     { passive: true }
   );
+  touchPaging(document, (e) => {
+    if (!active?.el.isConnected || document.querySelector("dialog[open]")) return null;
+    const box = scrollBoxOf(e.target);
+    const list = active.el.parentElement;
+    if (box !== document.scrollingElement && !box.contains(list) && !list.contains(box)) return null;
+    return { ...active, box, page: () => active.page, pages: () => active.pages, go: (n) => active.go(n) };
+  });
 }
 
 /**

@@ -827,7 +827,8 @@ th.csort { cursor: pointer; user-select: none; } th.csort:hover { background: #d
 /* Select Product / Select Service windows (SabuySoft) */
 dialog.selpdlg { width: min(1500px, 98vw); max-height: 96vh; background: #e9d9a6; }
 dialog.selsdlg { width: min(1300px, 98vw); background: #9fd4d4; }
-.selp { display: grid; gap: 4px; font-size: 14px; }
+.selp { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 4px; font-size: 14px; }
+.dlg-body:has(> .selp) { grid-template-columns: minmax(0, 1fr); }
 .selp .sprow { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
 .selp .sprow label { display: flex; flex-direction: column; font-size: 13px; flex: 1 1 110px; margin: 0; }
 .selp .sprow label.w2 { flex: 2 1 200px; } .selp .sprow label.w3 { flex: 3 1 240px; }
@@ -1190,3 +1191,19 @@ dialog.selcdlg:has(.selc.lemon) { height: fit-content; }
 .sell .c-ship .ic:disabled { opacity: .5; cursor: default; }
 .sell .c-ship .ic i { font-style: normal; font-weight: 900; color: #2a6ad0; }
 .sell .c-ship .ic i.g { color: #19a019; }
+/* Sell on a phone: nothing wider than the screen, and the bill lines get a table tall enough to scroll with a finger */
+@media (max-width: 760px) {
+  .sell:not(.buy) { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .sell:not(.buy) .tabsbar, .sell:not(.buy) .scan, .sell:not(.buy) .btnrow { flex-wrap: wrap; }
+  .sell:not(.buy) .lines { height: 260px; }
+}
+/* The menu bar on a phone: it wraps, and an open menu uses the full width. One long line made every page wider than
+   the screen, so dialogs opened partly outside it. */
+@media (max-width: 760px) {
+  header#top { height: auto; }
+  nav#menu { flex-wrap: wrap; height: auto; position: relative; padding: 0 2px; }
+  .mi { position: static; }
+  .mi > button { padding: 0 6px; font-size: 13px; }
+  .mi > .dd { left: 0; right: 0; top: 100%; min-width: 0; max-height: 70vh; overflow: auto; white-space: normal; }
+  .dd .dd2 { position: static; box-shadow: none; border-width: 1px 0; min-width: 0; padding-left: 20px; }
+}
