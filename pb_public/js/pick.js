@@ -2,6 +2,7 @@
 import { auth, col, q } from "./api.js";
 import { $, $$, esc, fm, fq, thDate, dialog, debounce, toast } from "./ui.js";
 import { wheelPaging } from "./paging.js";
+import { loadShip, shipOptions, shipDialog } from "./ship.js";
 
 // 100 rows a page in a search dialog: |< < page n / N > >|, the mouse wheel past the end turns the page,
 // PageDown / PageUp too, so every match can be reached.
@@ -284,9 +285,10 @@ export async function pickService({ onPick = null } = {}) {
 }
 
 // Select Customer / Select Supplier (เลือกลูกค้า / เลือกผู้จำหน่าย), like SabuySoft's window from the Sell
-// and Buy screens: the same search fields as Data > Customer / Supplier, then Search (ค้นหา); the Customer
-// Detail grid (100 a page + mouse wheel); Add (เพิ่ม) a new one right here; OK, a double click, or Enter on
-// the picked row confirms. Close leaves without choosing.
+// and Buy screens, but compact (owner, 2569-12-29): one row with "search by" + one search box instead of a box
+// for every field; the grid (100 a page + mouse wheel) takes the rest. Add (เพิ่ม) a new one right here; OK, a
+// double click, or Enter on the picked row confirms. Close leaves without choosing.
+// { ship: true } (Sell): the picked customer's shipping address is chosen, added or edited here too.
 const fullAddr = (c) => [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
 const idn = (n) => (n ? Number(n).toLocaleString("en-US") : "");
 const zc = (v, dec = 2) => `<td class="n${Number(v) ? "" : " z"}">${dec ? fm(v) : Number(v || 0)}</td>`;
@@ -295,16 +297,15 @@ const CONTACT = {
     title: "Select Customer (เลือกลูกค้า)",
     noun: "ลูกค้า",
     bg: "lemon",
-    filters: `<label class="w3">Customer Name (ชื่อลูกค้า)<input id="k_name" autocomplete="off"></label>
-      <label class="w2">Tel (เบอร์โทร)<input id="k_tel" autocomplete="off"></label>
-      <label class="w2">Mobile (เบอร์มือถือ)<input id="k_mobile" autocomplete="off"></label>
-      <label class="w3">Address (ที่อยู่)<input id="k_addr" autocomplete="off"></label>
-      <label class="w3">Default Contact Name (ชื่อผู้ติดต่อ)<input id="k_contact" autocomplete="off"></label>
-      </div><div class="sprow">
-      <label class="w3">Customer Barcode<input id="k_barcode" autocomplete="off"></label>
-      <label class="w3">Customer Code (รหัสลูกค้า)<input id="k_code" autocomplete="off"></label>`,
-    fields: [["k_name", "name"], ["k_tel", "tel"], ["k_mobile", "mobile"], ["k_contact", "contact"], ["k_barcode", "barcode"], ["k_code", "code"]],
-    caption: "Customer Detail (รายการลูกค้า)",
+    fields: [
+      ["name", "ชื่อลูกค้า", ["name"]],
+      ["phone", "เบอร์โทร / มือถือ", ["tel", "mobile"]],
+      ["addr", "ที่อยู่", ["address", "sub_district", "district", "province", "zipcode"]],
+      ["contact", "ชื่อผู้ติดต่อ", ["contact"]],
+      ["code", "รหัสลูกค้า", ["code"]],
+      ["barcode", "Barcode", ["barcode"]],
+      ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
+    ],
     heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Mobile (เบอร์มือถือ)", "Tel (เบอร์โทรศัพท์)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก"],
     row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td>`,
     can: () => auth.can("AddCustomer"),
@@ -313,78 +314,134 @@ const CONTACT = {
     title: "Select Supplier (เลือกผู้จำหน่าย)",
     noun: "ผู้จำหน่าย",
     bg: "peach",
-    filters: `<label class="w3">Supplier Name (ชื่อเจ้าหนี้)<input id="k_name" autocomplete="off"></label>
-      <label class="w2">Supplier Code<input id="k_code" autocomplete="off"></label>`,
-    fields: [["k_name", "name"], ["k_code", "code"]],
-    caption: "Supplier Detail (รายการเจ้าหนี้)",
+    fields: [
+      ["name", "ชื่อเจ้าหนี้", ["name"]],
+      ["phone", "เบอร์โทร / มือถือ", ["tel", "mobile"]],
+      ["code", "รหัสเจ้าหนี้", ["code"]],
+      ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
+    ],
     heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "เลขผู้เสียภาษี", "ที่อยู่"],
     row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td><td>${esc(c.tax_id)}</td><td class="addr">${esc(c.address)}</td>`,
     can: () => auth.can("AddSupplier"),
   },
 };
 
-export async function pickContact(collection, title) {
+// a phone number is found however it was keyed in: 0618737990, 061-8737990 or 061-873-7990
+const phoneForms = (w) => {
+  const n = w.replace(/\D/g, "");
+  if (!/^[\d-]+$/.test(w) || n.length < 4) return [w];
+  return [...new Set([w, n, `${n.slice(0, 3)}-${n.slice(3)}`, ...(n.length > 6 ? [`${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}`] : [])])];
+};
+
+/** Returns the chosen record or null; with { ship: true } returns { customer, ship } (ship = the address record,
+ *  null = same as the customer's address, undefined = not loaded yet, use the default one). */
+export async function pickContact(collection, title, { ship = false } = {}) {
   const d = CONTACT[collection];
   let chosen = null;
+  let shipList = null; // the picked row's shipping addresses (null = still loading)
+  let shipVal = "";
   const th = (h) => (h[0] === "#" ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`);
   await dialog({
     title: title && !/^เลือก(ลูกค้า|ผู้จำหน่าย)$/.test(title) ? `${d.title} · ${title}` : d.title,
     wide: true,
     body: `<div class="selp selc ${d.bg}">
-      <div class="sprow">${d.filters}
-        <label class="w3">Limit Search (จำกัดการค้นหา)<select id="k_lim">${opts(LIMITS, "")}</select></label>
-        <label class="w3">Status<select id="k_st">${opts(STATUS_P, "1")}</select></label>
+      <div class="selbar">
+        <select id="k_by" title="ค้นหาด้วย">${d.fields.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select>
+        <input id="k_q" type="search" autocomplete="off">
+        <select id="k_st" title="Status">${opts(STATUS_P, "1")}</select>
+        <button type="button" id="k_add" class="ic"><i class="g">✚</i> เพิ่ม</button><button type="button" id="k_edit" class="ic"><i>✎</i> แก้ไข</button>
       </div>
-      <div class="spcap"><span>${esc(d.caption)}</span><span id="kcnt">0 รายการ</span></div>
       <div class="tw sgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
+      ${ship ? `<div class="selbar selship"><label for="k_ship">สถานที่จัดส่ง</label><select id="k_ship"></select><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>` : ""}
       ${pageBar("kpg")}
-      <div class="spbtns"><button type="button" id="k_add" class="ic"><i class="g">✚</i> Add (เพิ่ม)</button><button type="button" id="k_edit" class="ic"><i>✎</i> Edit (แก้ไข)</button><span class="sp"></span><button type="button" id="k_search" class="ic">🔍 Search (ค้นหา)</button></div>
     </div>`,
-    buttons: [{ label: "⏻ Close", value: null }, { label: "✔ OK", value: "ok", cls: "p" }],
+    buttons: [{ label: "Close", value: null }, { label: "✔ OK", value: "ok", cls: "p" }],
     onOpen(dlg) {
       dlg.classList.add("selpdlg", "selcdlg");
+      $(".dlg-btns", dlg).append($("#kpg", dlg)); // the pager shares the OK / Close row
       const tbody = $("#kr", dlg);
       let rows = [];
       let sel = 0;
-      const paint = () => $$("tr", tbody).forEach((tr, i) => { tr.classList.toggle("sel", i === sel); if (i === sel) tr.scrollIntoView({ block: "nearest" }); });
-      const choose = (i) => { chosen = rows[i]; if (chosen) dlg.querySelector(".dlg-btns button").click(); };
+      const paint = () => { $$("tr", tbody).forEach((tr, i) => { tr.classList.toggle("sel", i === sel); if (i === sel) tr.scrollIntoView({ block: "nearest" }); }); if (ship) showShip(); };
+      // shipping addresses of the picked row; the ใช้บ่อย one is chosen by default
+      let shipFor = null;
+      const paintShip = () => {
+        const el = $("#k_ship", dlg);
+        el.innerHTML = shipList ? shipOptions(shipList) : `<option value="">...</option>`;
+        el.value = shipVal;
+        el.disabled = !shipList;
+        $("#k_shipadd", dlg).disabled = !shipList;
+        $("#k_shipedit", dlg).disabled = !shipList || shipVal === "";
+      };
+      const fetchShip = async (pickId) => {
+        const id = shipFor;
+        const list = id ? await loadShip(id).catch((e) => { toast(e.message, "err"); return null; }) : null;
+        if (id !== shipFor) return; // another row was picked meanwhile
+        shipList = list;
+        const i = list ? list.findIndex((a) => (pickId ? a.id === pickId : a.use_default)) : -1;
+        shipVal = i < 0 ? "" : String(i);
+        paintShip();
+      };
+      const fetchSoon = debounce(() => fetchShip(), 120);
+      const showShip = () => {
+        const id = rows[sel]?.id || "";
+        if (id === shipFor) return;
+        shipFor = id;
+        shipList = null;
+        shipVal = "";
+        paintShip();
+        fetchSoon();
+      };
+      const choose = (i) => { if (i !== sel) { sel = i; paint(); } chosen = rows[i]; if (chosen) dlg.querySelector(".dlg-btns button").click(); };
       const v = (id) => ($("#" + id, dlg)?.value || "").trim();
       const filter = () => {
         const parts = [];
         if (v("k_st")) parts.push(`active = ${v("k_st") === "1"}`);
-        for (const [id, f] of d.fields) v(id).split(/\s+/).filter(Boolean).forEach((w) => parts.push(`${f} ~ ${q(w)}`));
-        v("k_addr").split(/\s+/).filter(Boolean).forEach((w) => parts.push(`(address ~ ${q(w)} || sub_district ~ ${q(w)} || district ~ ${q(w)} || province ~ ${q(w)} || zipcode ~ ${q(w)})`));
+        const [key, , cols] = d.fields.find((f) => f[0] === v("k_by"));
+        for (const w of v("k_q").split(/\s+/).filter(Boolean))
+          parts.push("(" + cols.flatMap((f) => (key === "phone" ? phoneForms(w) : [w]).map((x) => `${f} ~ ${q(x)}`)).join(" || ") + ")");
         return parts.join(" && ");
       };
+      let seq = 0;
       const load = async (page = 1) => {
-        const lim = Number(v("k_lim")) || 0;
-        const maxPage = lim ? Math.ceil(lim / PER) : 0;
-        page = maxPage ? Math.min(page, maxPage) : page;
+        const my = ++seq;
         const r = await col(collection).list({ filter: filter(), sort: "name", page, perPage: PER });
-        if (maxPage && r.totalPages > maxPage) { r.totalPages = maxPage; r.totalItems = Math.min(r.totalItems, lim); }
-        if (lim && page === maxPage) r.items = r.items.slice(0, lim - (page - 1) * PER);
+        if (my !== seq) return; // a newer search is on its way
         pg.set(r);
         rows = r.items;
         sel = 0;
-        $("#kcnt", dlg).textContent = `${r.totalItems.toLocaleString("th-TH")} รายการ`;
         tbody.innerHTML = rows.length
           ? rows.map((c, i) => `<tr class="click ${c.active ? "" : "void"}" data-i="${i}">${d.row(c)}</tr>`).join("")
-          : `<tr><td colspan="${d.heads.length}" class="mut">ไม่พบ${d.noun} (กด Add เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
+          : `<tr><td colspan="${d.heads.length}" class="mut">ไม่พบ${d.noun} (กด เพิ่ม เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
         paint();
       };
       const pg = pickPaging(dlg, "kpg", load);
       const run = () => load(1).catch((e) => toast(e.message, "err"));
       const search = debounce(run, 250);
-      dlg.querySelectorAll(".sprow input").forEach((el) => el.addEventListener("input", search));
-      dlg.querySelectorAll(".sprow select").forEach((el) => el.addEventListener("change", run));
-      $("#k_search", dlg).addEventListener("click", run);
-      dlg.querySelectorAll(".sprow input").forEach((el) => el.addEventListener("keydown", (e) => {
+      const box = $("#k_q", dlg);
+      const hint = () => { box.placeholder = "ค้นหาด้วย" + $("#k_by", dlg).selectedOptions[0].textContent; };
+      hint();
+      box.addEventListener("input", search);
+      $("#k_st", dlg).addEventListener("change", run);
+      $("#k_by", dlg).addEventListener("change", () => { hint(); if (v("k_q")) run(); box.focus(); box.select(); });
+      if (ship) {
+        $("#k_ship", dlg).addEventListener("change", (e) => { shipVal = e.target.value; paintShip(); });
+        const edit = async (a) => {
+          const c = rows[sel];
+          if (!c || !shipList) return;
+          const rec = await shipDialog(c, a, shipList);
+          if (rec) await fetchShip(rec.id);
+        };
+        $("#k_shipadd", dlg).addEventListener("click", () => edit(null).catch((e) => toast(e.message, "err")));
+        $("#k_shipedit", dlg).addEventListener("click", () => edit(shipList[shipVal]).catch((e) => toast(e.message, "err")));
+      }
+      box.addEventListener("keydown", (e) => {
         if (e.key === "PageDown") { e.preventDefault(); pg.go(pg.page + 1); }
         if (e.key === "PageUp") { e.preventDefault(); pg.go(pg.page - 1); }
         if (e.key === "ArrowDown") { e.preventDefault(); if (sel >= rows.length - 1 && pg.page < pg.pages) return pg.go(pg.page + 1); sel = Math.min(rows.length - 1, sel + 1); paint(); }
         if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
         if (e.key === "Enter") { e.preventDefault(); choose(sel); }
-      }));
+      });
       // a click picks the row; OK, a double click or Enter confirms (SabuySoft)
       tbody.addEventListener("click", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) { sel = +tr.dataset.i; paint(); tbody.closest(".tw").focus(); } });
       tbody.addEventListener("dblclick", (e) => { const tr = e.target.closest("tr[data-i]"); if (tr) choose(+tr.dataset.i); });
@@ -404,9 +461,9 @@ export async function pickContact(collection, title) {
         try {
           const rec = await (await C()).editContact(collection, null);
           if (!rec) return;
-          for (const [id] of d.fields) $("#" + id, dlg).value = "";
-          if ($("#k_addr", dlg)) $("#k_addr", dlg).value = "";
-          $("#k_name", dlg).value = rec.name;
+          $("#k_by", dlg).value = "name";
+          hint();
+          box.value = rec.name;
           await load(1);
           const i = rows.findIndex((r) => r.id === rec.id);
           if (i >= 0) { sel = i; paint(); }
@@ -421,9 +478,10 @@ export async function pickContact(collection, title) {
           if (rec) { await load(pg.page); const i = rows.findIndex((r) => r.id === rec.id); if (i >= 0) { sel = i; paint(); } }
         } catch (err) { toast(err.message, "err"); }
       });
-      $("#k_name", dlg).focus();
+      box.focus();
       run();
     },
   });
-  return chosen;
+  if (!ship) return chosen;
+  return chosen && { customer: chosen, ship: shipList ? shipList[shipVal] || null : undefined };
 }

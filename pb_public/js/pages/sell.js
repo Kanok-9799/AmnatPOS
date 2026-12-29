@@ -4,6 +4,7 @@ import { api, auth, col, q } from "../api.js";
 import { $, $$, esc, fm, fq, r2, dialog, confirmBox, toast, select, VAT_TYPES, PAY_METHODS } from "../ui.js";
 import { findByCode, loadUnits, pickProduct, pickContact, pickService } from "../pick.js";
 import { getSettings, printSale, paper } from "../print.js";
+import { loadShip, shipOptions, shipDialog } from "../ship.js";
 import { branches, workBranch, branchQty } from "../branch.js";
 
 // ISO date -> value for <input type="datetime-local"> in local time
@@ -445,11 +446,13 @@ export async function render(app) {
   }
 
   async function chooseCustomer() {
-    const c = await pickContact("customers", "เลือกลูกค้า");
-    if (!c) return;
-    setCustomer(c);
+    const r = await pickContact("customers", "เลือกลูกค้า", { ship: true });
+    if (!r) return;
+    setCustomer(r.customer, r.ship);
+    autoEl.focus();
   }
-  function setCustomer(c) {
+  // ship: the address chosen with the customer (null = same as the customer's); undefined = use their default one
+  function setCustomer(c, ship) {
     s.customer = c;
     s.customer_name = c ? c.name : "เงินสด";
     if (c) {
@@ -465,14 +468,14 @@ export async function render(app) {
     s.bill_rd_branch = c?.tax_id ? c.rd_branch || "สำนักงานใหญ่" : "";
     s.bill_address = c ? [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ") : "";
     s.bill_tel = c ? c.tel || c.mobile || "" : "";
-    s.ship_address = ""; s.ship_contact = ""; s.ship_tel = "";
+    s.ship_address = ship?.address || ""; s.ship_contact = ship?.contact || ""; s.ship_tel = ship?.tel || "";
     $("#cust").value = s.customer_name;
     $("#lvl").value = s.price_level;
     $("#credit").value = s.credit_days;
     $("#dpct").value = s.discount_pct;
     paintMember();
     paintDetails();
-    loadShipAddrs(true);
+    loadShipAddrs(ship === undefined);
     status(c ? `ลูกค้า -> ${c.name}` : "ลูกค้าเงินสด");
     repriceAll();
   }
@@ -498,7 +501,6 @@ export async function render(app) {
   }
   // Shipping address: the same picker in Detail 1 (shown once a customer is chosen) and Detail 2
   let shipAddrs = [];
-  const shipText = (a) => [a.label, a.address, a.contact && "ผู้ติดต่อ " + a.contact, a.tel && "โทร " + a.tel].filter(Boolean).join(" · ");
   function useShip(a) {
     s.ship_address = a?.address || ""; s.ship_contact = a?.contact || ""; s.ship_tel = a?.tel || "";
     paintDetails();
@@ -514,7 +516,7 @@ export async function render(app) {
   function paintShip() {
     const i = shipIndex();
     const typed = i < 0 && s.ship_address; // typed in Detail 2, or an old bill whose address has changed since
-    const html = `<option value="">- จัดส่งที่เดียวกับที่อยู่ลูกค้าที่ใช้เปิดบิล -</option>` + shipAddrs.map((a, n) => `<option value="${n}">${a.use_default ? "★ " : ""}${esc(shipText(a))}</option>`).join("") +
+    const html = shipOptions(shipAddrs) +
       (typed ? `<option value="typed">(เฉพาะบิลนี้) ${esc(s.ship_address)}</option>` : "");
     $$(".sell .shipsel").forEach((el) => {
       el.innerHTML = html;
@@ -530,7 +532,7 @@ export async function render(app) {
     shipAddrs = [];
     paintShip();
     if (!cid) return;
-    const list = await col("customer_addresses").all({ filter: `customer = ${q(cid)} && active = true`, sort: "-use_default,legacy_id" }).catch((err) => { toast(err.message, "err"); return []; });
+    const list = await loadShip(cid).catch((err) => { toast(err.message, "err"); return []; });
     if (s.customer?.id !== cid || !$("#shipRow")) return; // another customer or page was opened meanwhile
     shipAddrs = list;
     const def = pick && list.find((a) => a.use_default);
@@ -541,28 +543,7 @@ export async function render(app) {
   async function editShip(a) {
     const c = s.customer;
     if (!c) return toast("เลือกลูกค้าก่อน", "err");
-    if (!auth.can("AddCustomer") && !auth.can("EditCustomer")) return toast("ไม่มีสิทธิ์เพิ่มหรือแก้ไขข้อมูลลูกค้า", "err");
-    const saved = await dialog({
-      title: `${a ? "แก้ไข" : "เพิ่ม"}ที่อยู่จัดส่ง: ${c.name}`,
-      body: `<label>ที่อยู่จัดส่ง<textarea name="address" rows="3" maxlength="1000" required autofocus>${esc(a?.address || "")}</textarea></label>
-        <div class="g2"><label>ผู้ติดต่อ<input name="contact" maxlength="200" value="${esc(a?.contact || "")}"></label><label>โทร<input name="tel" maxlength="100" value="${esc(a?.tel || "")}"></label></div>
-        <label class="chk"><input type="checkbox" name="def" ${(a ? a.use_default : !shipAddrs.some((x) => x.use_default)) ? "checked" : ""}> ใช้บ่อย (เลือกให้เองทุกครั้งที่ขายลูกค้าคนนี้)</label>`,
-      buttons: [{ label: "ยกเลิก", value: null }, { label: "บันทึก", cls: "p", submit: true }],
-      async onSubmit(dlg) {
-        const v = (n) => $(`[name=${n}]`, dlg).value.trim();
-        const body = { address: v("address"), contact: v("contact"), tel: v("tel"), use_default: $("[name=def]", dlg).checked };
-        if (!body.address) { toast("ใส่ที่อยู่จัดส่งก่อน", "err"); return false; }
-        const addrs = col("customer_addresses");
-        let rec;
-        if (a) rec = await addrs.update(a.id, body);
-        else {
-          const last = await addrs.first(`customer = ${q(c.id)}`, { sort: "-legacy_id" }); // cancelled ones count too
-          rec = await addrs.create({ customer: c.id, active: true, legacy_id: (last?.legacy_id || 0) + 1, ...body });
-        }
-        if (body.use_default) for (const x of shipAddrs.filter((x) => x.use_default && x.id !== rec.id)) await addrs.update(x.id, { use_default: false });
-        return rec;
-      },
-    });
+    const saved = await shipDialog(c, a, shipAddrs);
     if (!saved || s.customer?.id !== c.id) return;
     useShip(saved);
     await loadShipAddrs();
