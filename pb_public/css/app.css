@@ -1142,14 +1142,28 @@ dialog.selcdlg { padding: 8px 10px; height: 96vh; }
 .selc .sgrid { flex: 1 1 0; max-height: none; min-height: 0; border-color: #9aa; }
 .selc .selbar { display: flex; gap: 4px; align-items: center; }
 .selc .selbar > * { flex: none; width: auto; margin: 0; }
-.selc .selbar > input, .selc .selbar > #k_ship { flex: 1 1 0; min-width: 0; }
+.selc .selbar > input, .selc .selbar > #k_shipof { flex: 1 1 0; min-width: 0; }
+.selc .selbar > #k_shipof { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* customers: exactly 10 rows, then 10 shipping addresses (+ the "same address" row); both shrink on a low screen */
+dialog.selcdlg:has(.selc.lemon) { height: fit-content; }
+.selc.lemon .sgrid { flex: 0 1 270px; }
+.selc.lemon .sgrid.shipgrid { flex-basis: 280px; }
+.selc.lemon th { padding: 1px 6px; line-height: 20px; }
+.selc.lemon td { padding: 0 6px; height: 23px; line-height: 20px; }
+.selc.lemon .pickpg { flex: none; }
+.selc td.saddr { width: 100%; }
+@media (min-height: 860px) { /* tablets and big screens: taller rows, easier to touch */
+  .selc.lemon td { height: 28px; }
+  .selc.lemon .sgrid { flex-basis: 324px; }
+  .selc.lemon .sgrid.shipgrid { flex-basis: 336px; }
+}
 .selc .selbar input, .selc .selbar select, .selc .selbar button { height: 30px; padding: 2px 8px; font-size: 14px; border-radius: 4px; white-space: nowrap; }
 .selc .selbar #k_by { font-weight: 700; }
 .selc .selbar button:disabled { opacity: .5; cursor: default; }
 .selcdlg .dlg-btns { align-items: center; }
 .selcdlg .dlg-btns > button { padding: 4px 18px; }
 .selcdlg .dlg-btns .pickpg { margin: 0 0 0 auto; white-space: nowrap; }
-@media (max-width: 640px) { .selcdlg .dlg-btns, .selc .selbar { flex-wrap: wrap; } .selc .selbar > input, .selc .selbar > #k_ship { flex-basis: 55%; } }
+@media (max-width: 640px) { .selcdlg .dlg-btns, .selc .selbar { flex-wrap: wrap; } .selc .selbar > input { flex-basis: 55%; } }
 .selc .sgrid:focus { outline: none; }
 .selp td.z { color: #bbb; }
 .selp td.addr { max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
