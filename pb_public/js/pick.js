@@ -353,7 +353,8 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         <select id="k_st" title="Status">${opts(STATUS_P, "1")}</select>
         <button type="button" id="k_add" class="ic"><i class="g">✚</i> เพิ่ม</button><button type="button" id="k_edit" class="ic"><i>✎</i> แก้ไข</button>
       </div>
-      <div class="tw sgrid" id="kgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
+      <div class="kmid"><div class="tw sgrid" id="kgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
+      <div class="cinfo" id="k_info"></div></div>
       ${ship ? `<div class="selbar selship"><b>ที่อยู่จัดส่ง</b><span id="k_shipof"></span><input id="k_shipq" type="search" autocomplete="off" placeholder="ค้นหาที่อยู่ ผู้ติดต่อ หรือเบอร์โทร"><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>
       <div class="tw sgrid shipgrid" id="k_shipgrid" data-ssort="1"><table><thead><tr><th>ใช้บ่อย</th><th class="n">ID</th><th>ที่อยู่จัดส่ง</th><th>ผู้ติดต่อ</th><th>โทร</th></tr></thead><tbody id="k_ship"></tbody></table></div>
       ${pageBar("kspg")}` : ""}
@@ -363,11 +364,22 @@ export async function pickContact(collection, title, { ship = false } = {}) {
     onOpen(dlg) {
       dlg.classList.add("selpdlg", "selcdlg");
       $(".dlg-btns", dlg).append($(ship ? "#kspg" : "#kpg", dlg)); // the last table's pager shares the OK / Close row
-      if (ship) $("#kgrid", dlg).after($("#kpg", dlg));
+      if (ship) $(".kmid", dlg).after($("#kpg", dlg));
       const tbody = $("#kr", dlg);
       let rows = [];
       let sel = 0;
-      const paint = () => { $$("tr[data-i]", tbody).forEach((tr) => { const on = +tr.dataset.i === sel; tr.classList.toggle("sel", on); if (on) tr.scrollIntoView({ block: "nearest" }); }); if (ship) showShip(); };
+      const paint = () => { $$("tr[data-i]", tbody).forEach((tr) => { const on = +tr.dataset.i === sel; tr.classList.toggle("sel", on); if (on) tr.scrollIntoView({ block: "nearest" }); }); showInfo(); if (ship) showShip(); };
+      // the picked row in full, beside the table (under it on a phone): its columns are too wide to see all at once
+      const showInfo = () => {
+        const c = rows[sel];
+        const it = (label, val, cls = "") => `<span class="${cls}"><i>${label}</i> ${val ? esc(val) : `<em>ไม่มีข้อมูล</em>`}</span>`;
+        const box = $("#k_info", dlg);
+        box.innerHTML = !c ? "" :
+          `<div><b>${esc(c.name)}</b>${c.rd_branch ? ` <span>(${esc(c.rd_branch)})</span>` : ""}</div>` +
+          `<div>${it("ที่อยู่", fullAddr(c))}</div>` +
+          `<div class="cols">${it("เลขผู้เสียภาษี", c.tax_id)}${it("ผู้ติดต่อ", c.contact)}${it("โทร", [...new Set([c.mobile, c.tel].map((x) => (x || "").trim()).filter(Boolean))].join(" , "))}</div>`;
+        box.scrollTop = 0;
+      };
       // shipping addresses of the picked row; the ใช้บ่อย one is chosen by default
       let shipFor = null;
       const SHIP_PER = 10;
