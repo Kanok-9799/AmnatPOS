@@ -455,6 +455,35 @@ export async function render(app) {
       l[f] = v;
     }
     paintRows();
+    goNext();
+  });
+  // Enter in a bill line, same as the Sell page: จำนวน -> ราคา -> ส่วนลด % -> จำนวน of the next line;
+  // after the last line, back to Auto Input. Locked boxes (Edit Price) are skipped.
+  const ORDER = ["qty", "price", "disc_pct"];
+  let nextFocus = null;
+  const goNext = () => {
+    if (!nextFocus) return;
+    const { i, f } = nextFocus;
+    nextFocus = null;
+    const el = rowsEl.querySelector(`[data-i="${i}"][data-f="${f}"]`);
+    if (!el) return autoEl.focus();
+    el.focus();
+    el.select();
+  };
+  rowsEl.addEventListener("focusin", (e) => {
+    const tr = e.target.closest("tr[data-row]");
+    if (tr) selectRow(+tr.dataset.row);
+  });
+  rowsEl.addEventListener("keydown", (e) => {
+    const el = e.target;
+    if (e.key !== "Enter" || !ORDER.includes(el.dataset?.f)) return;
+    e.preventDefault();
+    const enabled = (row, f) => { const x = rowsEl.querySelector(`[data-i="${row}"][data-f="${f}"]`); return x && !x.disabled; };
+    let row = +el.dataset.i, k = ORDER.indexOf(el.dataset.f);
+    do { k++; if (k >= ORDER.length) { k = 0; row++; } } while (row < s.lines.length && !enabled(row, ORDER[k]));
+    nextFocus = row < s.lines.length ? { i: row, f: ORDER[k] } : { i: -1, f: "" };
+    if (el.value !== el.defaultValue) el.blur(); // the browser's own change event saves it, repaints, then moves on
+    else goNext();
   });
   autoEl.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
