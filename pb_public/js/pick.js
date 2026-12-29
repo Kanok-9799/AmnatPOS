@@ -291,7 +291,12 @@ export async function pickService({ onPick = null } = {}) {
 // { ship: true } (Sell): a second table lists the picked customer's shipping addresses, 10 a page, to choose, add or edit.
 const fullAddr = (c) => [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
 const idn = (n) => (n ? Number(n).toLocaleString("en-US") : "");
-const zc = (v, dec = 2) => `<td class="n${Number(v) ? "" : " z"}">${dec ? fm(v) : Number(v || 0)}</td>`;
+// the table shows only what people look for, in the owner's order, and always fits the window; the details box has the rest
+const contactHeads = (d) => [["nm", d.name], ["ct", "ผู้ติดต่อ"], ["ph", "เบอร์โทรศัพท์"], ["addr", "ที่อยู่"], ["tax", "เลขผู้เสียภาษี"]];
+const CONTACT_SORT = ["name", "contact", "mobile,tel", "address", "tax_id"];
+const contactRow = (c) => `<td class="nm">${esc(c.name)}</td><td class="ct">${esc(c.contact)}</td><td class="ph">${esc((c.mobile || "").trim() || c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td class="tax">${esc(c.tax_id)}</td>`;
+const contactExtra = (c) => [["ID", idn(c.legacy_no)], ["รหัส", c.code], ["Barcode", c.barcode], ["FAX", c.fax], ["เครดิต", c.credit_days && `${c.credit_days} วัน`], ["วงเงิน", c.credit_limit && fm(c.credit_limit)], ["ส่วนลด", c.discount_pct && `${c.discount_pct}%`], ["ช่องราคาขาย", c.price_level > 1 && c.price_level], ["สมาชิก", c.member_level]]
+  .filter((x) => x[1]).map((x) => `${x[0]} ${esc(x[1])}`).join(" · ");
 const CONTACT = {
   customers: {
     title: "Select Customer (เลือกลูกค้า)",
@@ -306,10 +311,7 @@ const CONTACT = {
       ["barcode", "Barcode", ["barcode"]],
       ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
     ],
-    // the owner's order: name, contact, phone, address, tax ID; then the rest
-    heads: ["ชื่อลูกค้า", "ชื่อผู้ติดต่อ", "เบอร์มือถือ", "เบอร์โทรศัพท์", "ที่อยู่", "เลขผู้เสียภาษี", "ชื่อสาขาตามกรมสรรพากร", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก", "~ID", "~รหัส", "~Barcode"],
-    sort: ["name", "contact", "mobile", "tel", "address", "tax_id", "rd_branch", "credit_days", "discount_pct", "credit_limit", "price_level", "member_level", "legacy_no", "code", "barcode"],
-    row: (c) => `<td class="nm">${esc(c.name)}</td><td class="ct">${esc(c.contact)}</td><td class="ph">${esc(c.mobile)}</td><td class="ph">${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td><td class="n min">${idn(c.legacy_no)}</td><td class="min">${esc(c.code)}</td><td class="min">${esc(c.barcode)}</td>`,
+    name: "ชื่อลูกค้า",
     can: () => auth.can("AddCustomer"),
   },
   suppliers: {
@@ -322,9 +324,7 @@ const CONTACT = {
       ["code", "รหัสเจ้าหนี้", ["code"]],
       ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
     ],
-    heads: ["ชื่อเจ้าหนี้", "ชื่อผู้ติดต่อ", "เบอร์มือถือ", "เบอร์โทรศัพท์", "ที่อยู่", "เลขผู้เสียภาษี", "ชื่อสาขาตามกรมสรรพากร", "#เครดิต (วัน)", "#ส่วนลด (%)", "FAX", "~ID", "~รหัส"],
-    sort: ["name", "contact", "mobile", "tel", "address", "tax_id", "rd_branch", "credit_days", "discount_pct", "fax", "legacy_no", "code"],
-    row: (c) => `<td class="nm">${esc(c.name)}</td><td class="ct">${esc(c.contact)}</td><td class="ph">${esc(c.mobile)}</td><td class="ph">${esc(c.tel)}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.fax)}</td><td class="n min">${idn(c.legacy_no)}</td><td class="min">${esc(c.code)}</td>`,
+    name: "ชื่อเจ้าหนี้",
     can: () => auth.can("AddSupplier"),
   },
 };
@@ -343,8 +343,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
   let chosen = null;
   let shipList = null; // the picked row's shipping addresses (null = still loading)
   let shipVal = "";
-  // "~" = as narrow as can be (ID, code, barcode: hardly ever searched by, so they come last; the details box has them in full)
-  const th = (h) => (h[0] === "~" ? `<th class="min">${esc(h.slice(1))}</th>` : h[0] === "#" ? `<th class="n">${esc(h.slice(1))}</th>` : `<th>${esc(h)}</th>`);
+  const heads = contactHeads(d);
   await dialog({
     title: title && !/^เลือก(ลูกค้า|ผู้จำหน่าย)$/.test(title) ? `${d.title} · ${title}` : d.title,
     wide: true,
@@ -355,7 +354,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         <select id="k_st" title="Status">${opts(STATUS_P, "1")}</select>
         <button type="button" id="k_add" class="ic"><i class="g">✚</i> เพิ่ม</button><button type="button" id="k_edit" class="ic"><i>✎</i> แก้ไข</button>
       </div>
-      <div class="kmid"><div class="tw sgrid" id="kgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
+      <div class="kmid"><div class="tw sgrid" id="kgrid"><table><thead><tr>${heads.map(([k, l]) => `<th class="${k}">${esc(l)}</th>`).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
       <div class="cinfo" id="k_info"></div></div>
       ${ship ? `<div class="selbar selship"><b>ที่อยู่จัดส่ง</b><span id="k_shipof"></span><input id="k_shipq" type="search" autocomplete="off" placeholder="ค้นหาที่อยู่ ผู้ติดต่อ หรือเบอร์โทร"><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>
       <div class="tw sgrid shipgrid" id="k_shipgrid" data-ssort="1"><table><thead><tr><th>ใช้บ่อย</th><th class="n">ID</th><th>ที่อยู่จัดส่ง</th><th>ผู้ติดต่อ</th><th>โทร</th></tr></thead><tbody id="k_ship"></tbody></table></div>
@@ -378,10 +377,10 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         const box = $("#k_info", dlg);
         box.innerHTML = !c ? "" :
           `<div><b>${esc(c.name)}</b>${c.rd_branch ? ` <span>(${esc(c.rd_branch)})</span>` : ""}</div>` +
-          `<div class="ids">${[["ID", idn(c.legacy_no)], ["รหัส", c.code], ["Barcode", c.barcode]].filter((x) => x[1]).map((x) => `${x[0]} ${esc(x[1])}`).join(" · ")}</div>` +
           `<div class="cols">${it("ผู้ติดต่อ", c.contact)}${it("โทร", [...new Set([c.mobile, c.tel].map((x) => (x || "").trim()).filter(Boolean))].join(" , "))}</div>` +
           `<div>${it("ที่อยู่", fullAddr(c))}</div>` +
-          `<div>${it("เลขผู้เสียภาษี", c.tax_id)}</div>`;
+          `<div>${it("เลขผู้เสียภาษี", c.tax_id)}</div>` +
+          `<div class="ids">${contactExtra(c)}</div>`;
         box.scrollTop = 0;
       };
       // shipping addresses of the picked row; the ใช้บ่อย one is chosen by default
@@ -453,13 +452,13 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         rows = r.items;
         sel = 0;
         tbody.innerHTML = rows.length
-          ? rows.map((c, i) => `<tr class="click ${c.active ? "" : "void"}" data-i="${i}">${d.row(c)}</tr>`).join("")
-          : `<tr><td colspan="${d.heads.length}" class="mut">ไม่พบ${d.noun} (กด เพิ่ม เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
+          ? rows.map((c, i) => `<tr class="click ${c.active ? "" : "void"}" data-i="${i}">${contactRow(c)}</tr>`).join("")
+          : `<tr><td colspan="${heads.length}" class="mut">ไม่พบ${d.noun} (กด เพิ่ม เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
         paint();
       };
       const pg = pickPaging(dlg, "kpg", load, $("#kgrid", dlg));
       // a column head sorts every match on the server, not just the page on screen
-      const sorter = sortableHeads($("#kgrid", dlg), () => d.sort, () => { sorter.mark(); run(); });
+      const sorter = sortableHeads($("#kgrid", dlg), () => CONTACT_SORT, () => { sorter.mark(); run(); });
       sorter.mark();
       const run = () => load(1).catch((e) => toast(e.message, "err"));
       const search = debounce(run, 250);

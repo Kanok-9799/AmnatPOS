@@ -1152,14 +1152,12 @@ dialog.selcdlg { height: fit-content; }
 .selc th { padding: 1px 6px; line-height: 20px; }
 .selc td { padding: 0 6px; height: 23px; line-height: 20px; }
 .selc .pickpg { flex: none; }
-/* no column grows with its longest text (one long name made the whole column wide): the details box has everything in full.
-   ID, code and barcode are last and narrow */
-.selc td.nm, .selc td.ct, .selc td.ph, .selc td.addr { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
-.selc td.ct { max-width: 120px; }
-.selc td.ph { max-width: 125px; }
-.selc td.addr { max-width: 210px; }
-.selc .min { max-width: 60px; padding-left: 4px; padding-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 640px) { .selc td.nm { max-width: 140px; } .selc td.ct { max-width: 80px; } .selc td.ph { max-width: 110px; } }
+/* five columns that always fit the width, no sideways scroll; long text ends in ... and the details box has it in full */
+#kgrid table { table-layout: fixed; width: 100%; }
+#kgrid th, #kgrid td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#kgrid .nm { width: 29%; } #kgrid .ct { width: 14%; } #kgrid .ph { width: 18%; } #kgrid .addr { width: 22%; } #kgrid .tax { width: 17%; }
+#kgrid td.nm { font-weight: 600; }
+@media (max-width: 640px) { #kgrid .addr, #kgrid .tax { display: none; } #kgrid .nm { width: 44%; } #kgrid .ct { width: 21%; } #kgrid .ph { width: 35%; } }
 /* the table with the details of the picked customer / supplier on its right */
 .selc .kmid { display: flex; gap: 6px; flex: 0 1 270px; min-height: 0; }
 .selc .kmid .sgrid { flex: 1 1 0; min-width: 0; }
@@ -1168,7 +1166,7 @@ dialog.selcdlg { height: fit-content; }
 .selc .cinfo i { font-style: normal; color: #666; display: block; font-size: 12px; line-height: 16px; margin-top: 5px; }
 .selc .cinfo em { font-style: normal; color: #aaa; }
 .selc .cinfo .cols > span { display: block; }
-.selc .cinfo .ids { color: #666; font-size: 12px; line-height: 16px; }
+.selc .cinfo .ids { color: #666; font-size: 12px; line-height: 17px; margin-top: 6px; }
 .selc td.saddr { width: 100%; }
 @media (min-height: 860px) { /* tablets and big screens: taller rows, easier to touch */
   .selc td { height: 28px; }
