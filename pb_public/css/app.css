@@ -1145,7 +1145,7 @@ dialog.selcdlg { padding: 8px 10px; height: 96vh; }
 .selc .selbar > * { flex: none; width: auto; margin: 0; }
 .selc .selbar > input, .selc .selbar > #k_shipof { flex: 1 1 0; min-width: 0; }
 .selc .selbar > #k_shipof { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* customers: exactly 10 rows, then 10 shipping addresses (+ the "same address" row); both shrink on a low screen */
+/* customers: 100 a page in a table 10 rows high that scrolls, then 10 shipping addresses (+ the "same address" row); both shrink on a low screen */
 dialog.selcdlg:has(.selc.lemon) { height: fit-content; }
 .selc.lemon .sgrid { flex: 0 1 270px; }
 .selc.lemon .sgrid.shipgrid { flex-basis: 280px; }
