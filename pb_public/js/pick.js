@@ -8,7 +8,7 @@ import { loadShip, shipDialog } from "./ship.js";
 // PageDown / PageUp too, so every match can be reached.
 const PER = 100;
 const pageBar = (id) => `<div class="pickpg" id="${id}"><button type="button" data-g="first">|◀</button><button type="button" data-g="prev">◀</button> <span data-g="txt"></span> <button type="button" data-g="next">▶</button><button type="button" data-g="last">▶|</button></div>`;
-function pickPaging(dlg, barId, load, tw = $(".tw", dlg)) {
+function pickPaging(dlg, barId, load, tw = $(".tw", dlg), quick = false) {
   const st = { page: 1, pages: 1, total: 0 };
   const bar = $("#" + barId, dlg);
   const go = async (n) => { st.page = Math.max(1, Math.min(n, st.pages)); await load(st.page); };
@@ -16,7 +16,7 @@ function pickPaging(dlg, barId, load, tw = $(".tw", dlg)) {
     const g = e.target.closest("button[data-g]")?.dataset.g;
     if (g) go({ first: 1, prev: st.page - 1, next: st.page + 1, last: st.pages }[g]);
   });
-  wheelPaging(tw, { page: () => st.page, pages: () => st.pages, go });
+  wheelPaging(tw, { page: () => st.page, pages: () => st.pages, go, quick, extra: [bar] });
   st.go = go;
   st.set = (r) => {
     st.page = r.page; st.pages = Math.max(1, r.totalPages || 1); st.total = r.totalItems || 0;
@@ -398,7 +398,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         $("#k_shipadd", dlg).disabled = !shipList;
         $("#k_shipedit", dlg).disabled = !shipList || shipVal === "";
       };
-      const spg = ship && pickPaging(dlg, "kspg", (n) => paintShip(n), $("#k_shipgrid", dlg));
+      const spg = ship && pickPaging(dlg, "kspg", (n) => paintShip(n), $("#k_shipgrid", dlg), true);
       const fetchShip = async (pickId) => {
         const id = shipFor;
         const list = id ? await loadShip(id).catch((e) => { toast(e.message, "err"); return null; }) : null;
@@ -443,7 +443,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
           : `<tr><td colspan="${d.heads.length}" class="mut">ไม่พบ${d.noun} (กด เพิ่ม เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
         paint();
       };
-      const pg = pickPaging(dlg, "kpg", load);
+      const pg = pickPaging(dlg, "kpg", load, $("#kgrid", dlg), d.per <= 10);
       // a column head sorts every match on the server, not just the page on screen
       const sorter = sortableHeads($("#kgrid", dlg), () => d.sort, () => { sorter.mark(); run(); });
       sorter.mark();
