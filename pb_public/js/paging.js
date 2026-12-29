@@ -30,15 +30,17 @@ export function makePager(id, go, scrollEl) {
 /**
  * Mouse wheel paging for a scrolling list box. At the end of the list, keep turning the wheel: after about three
  * more notches the next page opens at its top (at the top, turning up opens the page before at its end). A short
- * hint shows how it goes. After a page turn the wheel rests for 0.8 s, so one long fast scroll does not race through pages.
+ * hint shows how it goes. quick: for short lists (10 rows) that have nothing to scroll: one notch turns the page.
+ * extra: other elements (the pager bar) where the wheel turns the page too. After a page turn the wheel rests for 0.8 s, so one long fast scroll does not race through pages.
  */
 export function wheelPaging(box, opts) {
   const step = wheelStepper(opts);
-  box.addEventListener("wheel", (e) => step(e, box), { passive: true });
+  for (const el of [box, ...(opts.extra || [])]) el.addEventListener("wheel", (e) => step(e, box), { passive: true });
 }
 
-function wheelStepper({ page, pages, go }) {
-  const NEED = 300; // wheel distance past the end (about three notches of a mouse wheel)
+function wheelStepper({ page, pages, go, quick = false }) {
+  const NEED = quick ? 50 : 300; // wheel distance past the end (about three notches of a mouse wheel; quick: one)
+  const REST = quick ? 250 : 800;
   let push = 0;
   let restUntil = 0;
   let busy = false;
@@ -48,8 +50,10 @@ function wheelStepper({ page, pages, go }) {
     if (!hint) {
       hint = document.createElement("div");
       hint.className = "wheelhint";
-      document.body.appendChild(hint);
     }
+    // inside an open dialog, or the dialog covers it
+    const home = box.closest("dialog[open]") || document.body;
+    if (hint.parentElement !== home) home.appendChild(hint);
     const r = box === document.scrollingElement ? { left: 0, width: innerWidth, bottom: innerHeight } : box.getBoundingClientRect();
     hint.textContent = text;
     hint.style.left = `${r.left + r.width / 2}px`;
@@ -82,7 +86,7 @@ function wheelStepper({ page, pages, go }) {
       box.scrollTop = down ? 0 : box.scrollHeight;
     } finally {
       busy = false;
-      restUntil = Date.now() + 800;
+      restUntil = Date.now() + REST;
     }
   };
 }
