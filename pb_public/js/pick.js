@@ -356,7 +356,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         <button type="button" id="k_add" class="ic"><i class="g">✚</i> เพิ่ม</button><button type="button" id="k_edit" class="ic"><i>✎</i> แก้ไข</button>
       </div>
       <div class="tw sgrid" id="kgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
-      ${ship ? `<div class="selbar selship"><b>ที่อยู่จัดส่ง</b><span id="k_shipof"></span><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>
+      ${ship ? `<div class="selbar selship"><b>ที่อยู่จัดส่ง</b><span id="k_shipof"></span><input id="k_shipq" type="search" autocomplete="off" placeholder="ค้นหาที่อยู่ ผู้ติดต่อ หรือเบอร์โทร"><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>
       <div class="tw sgrid shipgrid" id="k_shipgrid" data-ssort="1"><table><thead><tr><th>ใช้บ่อย</th><th class="n">ID</th><th>ที่อยู่จัดส่ง</th><th>ผู้ติดต่อ</th><th>โทร</th></tr></thead><tbody id="k_ship"></tbody></table></div>
       ${pageBar("kspg")}` : ""}
       ${pageBar("kpg")}
@@ -373,17 +373,27 @@ export async function pickContact(collection, title, { ship = false } = {}) {
       // shipping addresses of the picked row; the ใช้บ่อย one is chosen by default
       let shipFor = null;
       const SHIP_PER = 10;
+      // the addresses that match the search box (every word), as indexes into shipList
+      const shipFound = () => {
+        const words = v("k_shipq").toLowerCase().split(/\s+/).filter(Boolean);
+        return (shipList || []).map((a, i) => i).filter((i) => {
+          const a = shipList[i];
+          const text = [a.label, a.address, a.contact, a.tel].join(" ").toLowerCase();
+          return words.every((w) => text.includes(w) || (/^[\d-]{4,}$/.test(w) && text.replace(/(\d)-(?=\d)/g, "$1").includes(w.replace(/-/g, ""))));
+        });
+      };
       // page n of the addresses; "same as the customer's address" stays on top of every page
       const paintShip = (n) => {
-        const list = shipList || [];
-        n ||= shipVal === "" ? 1 : Math.floor(shipVal / SHIP_PER) + 1; // the page of the chosen address
+        const list = shipFound();
+        n ||= Math.floor(Math.max(0, list.indexOf(Number(shipVal || -1))) / SHIP_PER) + 1; // the page of the chosen address
         const c = rows[sel];
         const at = (n - 1) * SHIP_PER;
         const tr = (val, cells) => `<tr class="click ${val === shipVal ? "sel" : ""}" data-s="${val}">${cells}</tr>`;
         $("#k_shipof", dlg).textContent = c ? `ของ ${c.name}` : "";
         $("#k_ship", dlg).innerHTML = !c ? "" : !shipList ? `<tr><td colspan="5" class="mut">...</td></tr>` :
           tr("", `<td></td><td></td><td class="saddr">ที่เดียวกับที่อยู่ลูกค้า${fullAddr(c) ? ": " + esc(fullAddr(c)) : ""}</td><td></td><td></td>`) +
-          list.slice(at, at + SHIP_PER).map((a, i) => tr(String(at + i), `<td class="c">${a.use_default ? "★" : ""}</td><td class="n">${a.legacy_id || ""}</td><td class="saddr">${esc([a.label, a.address].filter(Boolean).join(" · "))}</td><td>${esc(a.contact)}</td><td>${esc(a.tel)}</td>`)).join("");
+          list.slice(at, at + SHIP_PER).map((i) => [i, shipList[i]]).map(([i, a]) => tr(String(i), `<td class="c">${a.use_default ? "★" : ""}</td><td class="n">${a.legacy_id || ""}</td><td class="saddr">${esc([a.label, a.address].filter(Boolean).join(" · "))}</td><td>${esc(a.contact)}</td><td>${esc(a.tel)}</td>`)).join("") +
+          (!list.length && v("k_shipq") ? `<tr><td colspan="5" class="mut">ไม่พบที่อยู่ที่ค้นหา (กด เพิ่มที่อยู่ เพื่อเพิ่มใหม่)</td></tr>` : "");
         spg.set({ page: n, totalPages: Math.ceil(list.length / SHIP_PER), totalItems: list.length });
         $("#k_shipadd", dlg).disabled = !shipList;
         $("#k_shipedit", dlg).disabled = !shipList || shipVal === "";
@@ -396,6 +406,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         shipList = list;
         const i = list ? list.findIndex((a) => (pickId ? a.id === pickId : a.use_default)) : -1;
         shipVal = i < 0 ? "" : String(i);
+        if (pickId) $("#k_shipq", dlg).value = ""; // just added or edited: show it among all of them
         paintShip();
       };
       const fetchSoon = debounce(() => fetchShip(), 120);
@@ -405,6 +416,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         shipFor = id;
         shipList = null;
         shipVal = "";
+        $("#k_shipq", dlg).value = "";
         paintShip();
         fetchSoon();
       };
@@ -444,6 +456,24 @@ export async function pickContact(collection, title, { ship = false } = {}) {
       $("#k_st", dlg).addEventListener("change", run);
       $("#k_by", dlg).addEventListener("change", () => { hint(); if (v("k_q")) run(); box.focus(); box.select(); });
       if (ship) {
+        // searching picks the first match, like the customer table; an empty box goes back to the ใช้บ่อย one
+        const shipBox = $("#k_shipq", dlg);
+        shipBox.addEventListener("input", () => {
+          const i = v("k_shipq") ? shipFound()[0] ?? -1 : (shipList || []).findIndex((a) => a.use_default);
+          shipVal = i < 0 ? "" : String(i);
+          paintShip();
+        });
+        shipBox.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); if (shipList) choose(sel); }
+          if (e.key === "PageDown") { e.preventDefault(); spg.go(spg.page + 1); }
+          if (e.key === "PageUp") { e.preventDefault(); spg.go(spg.page - 1); }
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const all = ["", ...shipFound().map(String)];
+            shipVal = all[Math.max(0, Math.min(all.length - 1, all.indexOf(shipVal) + (e.key === "ArrowDown" ? 1 : -1)))];
+            paintShip();
+          }
+        });
         // a click picks the address; a double click also confirms the customer with it
         $("#k_ship", dlg).addEventListener("click", (e) => {
           const tr = e.target.closest("tr[data-s]");
