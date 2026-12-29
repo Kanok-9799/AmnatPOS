@@ -1,14 +1,14 @@
 // Search dialogs shared by the sell and buy screens.
 import { auth, col, q } from "./api.js";
 import { $, $$, esc, fm, fq, thDate, dialog, debounce, toast } from "./ui.js";
-import { wheelPaging } from "./paging.js";
-import { loadShip, shipOptions, shipDialog } from "./ship.js";
+import { wheelPaging, sortableHeads } from "./paging.js";
+import { loadShip, shipDialog } from "./ship.js";
 
 // 100 rows a page in a search dialog: |< < page n / N > >|, the mouse wheel past the end turns the page,
 // PageDown / PageUp too, so every match can be reached.
 const PER = 100;
 const pageBar = (id) => `<div class="pickpg" id="${id}"><button type="button" data-g="first">|◀</button><button type="button" data-g="prev">◀</button> <span data-g="txt"></span> <button type="button" data-g="next">▶</button><button type="button" data-g="last">▶|</button></div>`;
-function pickPaging(dlg, barId, load) {
+function pickPaging(dlg, barId, load, tw = $(".tw", dlg)) {
   const st = { page: 1, pages: 1, total: 0 };
   const bar = $("#" + barId, dlg);
   const go = async (n) => { st.page = Math.max(1, Math.min(n, st.pages)); await load(st.page); };
@@ -16,13 +16,13 @@ function pickPaging(dlg, barId, load) {
     const g = e.target.closest("button[data-g]")?.dataset.g;
     if (g) go({ first: 1, prev: st.page - 1, next: st.page + 1, last: st.pages }[g]);
   });
-  wheelPaging($(".tw", dlg), { page: () => st.page, pages: () => st.pages, go });
+  wheelPaging(tw, { page: () => st.page, pages: () => st.pages, go });
   st.go = go;
   st.set = (r) => {
     st.page = r.page; st.pages = Math.max(1, r.totalPages || 1); st.total = r.totalItems || 0;
     $("[data-g=txt]", bar).textContent = `พบ ${st.total.toLocaleString("th-TH")} รายการ · หน้า ${st.page} / ${st.pages}`;
     bar.querySelectorAll("button").forEach((b) => (b.disabled = st.pages <= 1));
-    $(".tw", dlg).scrollTop = 0;
+    tw.scrollTop = 0;
   };
   return st;
 }
@@ -288,7 +288,7 @@ export async function pickService({ onPick = null } = {}) {
 // and Buy screens, but compact (owner, 2569-12-29): one row with "search by" + one search box instead of a box
 // for every field; the grid (100 a page + mouse wheel) takes the rest. Add (เพิ่ม) a new one right here; OK, a
 // double click, or Enter on the picked row confirms. Close leaves without choosing.
-// { ship: true } (Sell): the picked customer's shipping address is chosen, added or edited here too.
+// { ship: true } (Sell): a second table lists the picked customer's shipping addresses, 10 a page, to choose, add or edit.
 const fullAddr = (c) => [c.address, c.sub_district, c.district, c.province, c.zipcode].filter(Boolean).join(" ");
 const idn = (n) => (n ? Number(n).toLocaleString("en-US") : "");
 const zc = (v, dec = 2) => `<td class="n${Number(v) ? "" : " z"}">${dec ? fm(v) : Number(v || 0)}</td>`;
@@ -307,6 +307,8 @@ const CONTACT = {
       ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
     ],
     heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Mobile (เบอร์มือถือ)", "Tel (เบอร์โทรศัพท์)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก"],
+    sort: ["legacy_no", "code", "barcode", "name", "mobile", "tel", "address", "tax_id", "rd_branch", "contact", "credit_days", "discount_pct", "credit_limit", "price_level", "member_level"],
+    per: 10, // owner, 2569-12-29: 10 customers at a time, so their shipping addresses fit under them
     row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td>`,
     can: () => auth.can("AddCustomer"),
   },
@@ -321,6 +323,8 @@ const CONTACT = {
       ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
     ],
     heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "เลขผู้เสียภาษี", "ที่อยู่"],
+    sort: ["legacy_no", "code", "name", "rd_branch", "contact", "credit_days", "discount_pct", "tel", "mobile", "fax", "tax_id", "address"],
+    per: PER,
     row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td><td>${esc(c.tax_id)}</td><td class="addr">${esc(c.address)}</td>`,
     can: () => auth.can("AddSupplier"),
   },
@@ -351,28 +355,40 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         <select id="k_st" title="Status">${opts(STATUS_P, "1")}</select>
         <button type="button" id="k_add" class="ic"><i class="g">✚</i> เพิ่ม</button><button type="button" id="k_edit" class="ic"><i>✎</i> แก้ไข</button>
       </div>
-      <div class="tw sgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
-      ${ship ? `<div class="selbar selship"><label for="k_ship">สถานที่จัดส่ง</label><select id="k_ship"></select><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>` : ""}
+      <div class="tw sgrid" id="kgrid"><table><thead><tr>${d.heads.map(th).join("")}</tr></thead><tbody id="kr"></tbody></table></div>
+      ${ship ? `<div class="selbar selship"><b>ที่อยู่จัดส่ง</b><span id="k_shipof"></span><button type="button" id="k_shipadd" class="ic"><i class="g">✚</i> เพิ่มที่อยู่</button><button type="button" id="k_shipedit" class="ic"><i>✎</i> แก้ไขที่อยู่</button></div>
+      <div class="tw sgrid shipgrid" id="k_shipgrid" data-ssort="1"><table><thead><tr><th>ใช้บ่อย</th><th class="n">ID</th><th>ที่อยู่จัดส่ง</th><th>ผู้ติดต่อ</th><th>โทร</th></tr></thead><tbody id="k_ship"></tbody></table></div>
+      ${pageBar("kspg")}` : ""}
       ${pageBar("kpg")}
     </div>`,
     buttons: [{ label: "Close", value: null }, { label: "✔ OK", value: "ok", cls: "p" }],
     onOpen(dlg) {
       dlg.classList.add("selpdlg", "selcdlg");
-      $(".dlg-btns", dlg).append($("#kpg", dlg)); // the pager shares the OK / Close row
+      $(".dlg-btns", dlg).append($(ship ? "#kspg" : "#kpg", dlg)); // the last table's pager shares the OK / Close row
+      if (ship) $("#kgrid", dlg).after($("#kpg", dlg));
       const tbody = $("#kr", dlg);
       let rows = [];
       let sel = 0;
-      const paint = () => { $$("tr", tbody).forEach((tr, i) => { tr.classList.toggle("sel", i === sel); if (i === sel) tr.scrollIntoView({ block: "nearest" }); }); if (ship) showShip(); };
+      const paint = () => { $$("tr[data-i]", tbody).forEach((tr) => { const on = +tr.dataset.i === sel; tr.classList.toggle("sel", on); if (on) tr.scrollIntoView({ block: "nearest" }); }); if (ship) showShip(); };
       // shipping addresses of the picked row; the ใช้บ่อย one is chosen by default
       let shipFor = null;
-      const paintShip = () => {
-        const el = $("#k_ship", dlg);
-        el.innerHTML = shipList ? shipOptions(shipList) : `<option value="">...</option>`;
-        el.value = shipVal;
-        el.disabled = !shipList;
+      const SHIP_PER = 10;
+      // page n of the addresses; "same as the customer's address" stays on top of every page
+      const paintShip = (n) => {
+        const list = shipList || [];
+        n ||= shipVal === "" ? 1 : Math.floor(shipVal / SHIP_PER) + 1; // the page of the chosen address
+        const c = rows[sel];
+        const at = (n - 1) * SHIP_PER;
+        const tr = (val, cells) => `<tr class="click ${val === shipVal ? "sel" : ""}" data-s="${val}">${cells}</tr>`;
+        $("#k_shipof", dlg).textContent = c ? `ของ ${c.name}` : "";
+        $("#k_ship", dlg).innerHTML = !c ? "" : !shipList ? `<tr><td colspan="5" class="mut">...</td></tr>` :
+          tr("", `<td></td><td></td><td class="saddr">ที่เดียวกับที่อยู่ลูกค้า${fullAddr(c) ? ": " + esc(fullAddr(c)) : ""}</td><td></td><td></td>`) +
+          list.slice(at, at + SHIP_PER).map((a, i) => tr(String(at + i), `<td class="c">${a.use_default ? "★" : ""}</td><td class="n">${a.legacy_id || ""}</td><td class="saddr">${esc([a.label, a.address].filter(Boolean).join(" · "))}</td><td>${esc(a.contact)}</td><td>${esc(a.tel)}</td>`)).join("");
+        spg.set({ page: n, totalPages: Math.ceil(list.length / SHIP_PER), totalItems: list.length });
         $("#k_shipadd", dlg).disabled = !shipList;
         $("#k_shipedit", dlg).disabled = !shipList || shipVal === "";
       };
+      const spg = ship && pickPaging(dlg, "kspg", (n) => paintShip(n), $("#k_shipgrid", dlg));
       const fetchShip = async (pickId) => {
         const id = shipFor;
         const list = id ? await loadShip(id).catch((e) => { toast(e.message, "err"); return null; }) : null;
@@ -405,7 +421,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
       let seq = 0;
       const load = async (page = 1) => {
         const my = ++seq;
-        const r = await col(collection).list({ filter: filter(), sort: "name", page, perPage: PER });
+        const r = await col(collection).list({ filter: filter(), sort: sorter.sort() || "name,id", page, perPage: d.per });
         if (my !== seq) return; // a newer search is on its way
         pg.set(r);
         rows = r.items;
@@ -416,6 +432,9 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         paint();
       };
       const pg = pickPaging(dlg, "kpg", load);
+      // a column head sorts every match on the server, not just the page on screen
+      const sorter = sortableHeads($("#kgrid", dlg), () => d.sort, () => { sorter.mark(); run(); });
+      sorter.mark();
       const run = () => load(1).catch((e) => toast(e.message, "err"));
       const search = debounce(run, 250);
       const box = $("#k_q", dlg);
@@ -425,7 +444,15 @@ export async function pickContact(collection, title, { ship = false } = {}) {
       $("#k_st", dlg).addEventListener("change", run);
       $("#k_by", dlg).addEventListener("change", () => { hint(); if (v("k_q")) run(); box.focus(); box.select(); });
       if (ship) {
-        $("#k_ship", dlg).addEventListener("change", (e) => { shipVal = e.target.value; paintShip(); });
+        // a click picks the address; a double click also confirms the customer with it
+        $("#k_ship", dlg).addEventListener("click", (e) => {
+          const tr = e.target.closest("tr[data-s]");
+          if (!tr) return;
+          shipVal = tr.dataset.s;
+          $$("tr[data-s]", tr.parentElement).forEach((x) => x.classList.toggle("sel", x === tr));
+          $("#k_shipedit", dlg).disabled = shipVal === "";
+        });
+        $("#k_ship", dlg).addEventListener("dblclick", (e) => { if (e.target.closest("tr[data-s]")) choose(sel); });
         const edit = async (a) => {
           const c = rows[sel];
           if (!c || !shipList) return;
