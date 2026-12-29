@@ -114,7 +114,8 @@ function makeHint() {
 }
 
 function wheelStepper({ page, pages, go, quick = false }) {
-  const NEED = quick ? 50 : 300; // wheel distance past the end (about three notches of a mouse wheel; quick: one)
+  // wheel distance past the end: three notches of about 100, quick: one. A zoomed or scaled screen reports smaller notches
+  const need = () => (quick ? 50 : 250) / Math.max(1, devicePixelRatio || 1);
   const REST = quick ? 250 : 800;
   let push = 0;
   let restUntil = 0;
@@ -131,8 +132,9 @@ function wheelStepper({ page, pages, go, quick = false }) {
     // a mouse notch is about 100; a touchpad sends many small steps
     push += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
     const to = page() + (down ? 1 : -1);
+    const NEED = need();
     if (Math.abs(push) < NEED) {
-      const dots = Math.min(3, Math.ceil((Math.abs(push) / NEED) * 3));
+      const dots = Math.max(1, Math.round((Math.abs(push) / NEED) * 3));
       showHint(box, `${down ? "เลื่อนต่อ" : "เลื่อนขึ้นต่อ"} เพื่อไปหน้า ${to} ${"●".repeat(dots)}${"○".repeat(3 - dots)}`);
       return;
     }

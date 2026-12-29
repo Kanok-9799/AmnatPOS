@@ -533,7 +533,8 @@ export async function pickContact(collection, title, { ship = false } = {}) {
           if (rec) { await load(pg.page); const i = rows.findIndex((r) => r.id === rec.id); if (i >= 0) { sel = i; paint(); } }
         } catch (err) { toast(err.message, "err"); }
       });
-      box.focus();
+      // type right away on a computer (dialog() focuses its first field afterwards); on a phone no keyboard over the table
+      if (matchMedia("(pointer: fine)").matches) setTimeout(() => box.focus());
       run();
     },
   });
