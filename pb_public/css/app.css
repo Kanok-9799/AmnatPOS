@@ -1152,6 +1152,10 @@ dialog.selcdlg { height: fit-content; }
 .selc th { padding: 1px 6px; line-height: 20px; }
 .selc td { padding: 0 6px; height: 23px; line-height: 20px; }
 .selc .pickpg { flex: none; }
+/* name and phone come first: ID, code and barcode are last and narrow (code and barcode are cut off), a long name too when the screen is small */
+.selc .min { max-width: 60px; padding-left: 4px; padding-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .selc td.nm { max-width: 300px; overflow: hidden; text-overflow: ellipsis; } }
+@media (max-width: 640px) { .selc td.nm { max-width: 150px; } }
 /* the table with the details of the picked customer / supplier on its right */
 .selc .kmid { display: flex; gap: 6px; flex: 0 1 270px; min-height: 0; }
 .selc .kmid .sgrid { flex: 1 1 0; min-width: 0; }
@@ -1160,6 +1164,7 @@ dialog.selcdlg { height: fit-content; }
 .selc .cinfo i { font-style: normal; color: #666; display: block; font-size: 12px; line-height: 16px; margin-top: 5px; }
 .selc .cinfo em { font-style: normal; color: #aaa; }
 .selc .cinfo .cols > span { display: block; }
+.selc .cinfo .ids { color: #666; font-size: 12px; line-height: 16px; }
 .selc td.saddr { width: 100%; }
 @media (min-height: 860px) { /* tablets and big screens: taller rows, easier to touch */
   .selc td { height: 28px; }
