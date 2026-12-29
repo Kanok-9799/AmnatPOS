@@ -1151,3 +1151,12 @@ dialog.selcdlg:has(.selc.peach) { background: #fdebd8; }
 .mped label.chk { display: flex; gap: 6px; align-items: center; font-weight: 700; }
 .mped label.chk input { width: auto; }
 .mped .mp-t input { padding: 1px 4px; height: 22px; }
+/* Sell Detail 1: the chosen customer's shipping address, with add / edit */
+.sell .c-ship { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; margin-top: 3px; }
+.sell .c-ship[hidden] { display: none; }
+.sell .c-ship label { flex: none; }
+.sell .head > .c-ship > select { flex: 1; min-width: 0; width: auto; }
+.sell .c-ship .ic { flex: none; background: linear-gradient(#f2f6ff, #c9dcf5); border: 1px solid #8ea9cc; }
+.sell .c-ship .ic:disabled { opacity: .5; cursor: default; }
+.sell .c-ship .ic i { font-style: normal; font-weight: 900; color: #2a6ad0; }
+.sell .c-ship .ic i.g { color: #19a019; }
