@@ -1135,7 +1135,21 @@ dialog.ssfdlg .dlg-btns .cxbtn { background: #ff6a55; color: #fff; border: 1px s
 /* Select Customer / Select Supplier (pick.js pickContact), like SabuySoft's window from Sell / Buy */
 dialog.selcdlg:has(.selc.lemon) { background: #fafad2; }
 dialog.selcdlg:has(.selc.peach) { background: #fdebd8; }
-.selc .sgrid { max-height: 56vh; min-height: 360px; border-color: #9aa; }
+dialog.selcdlg { padding: 8px 10px; height: 96vh; }
+.selcdlg > form > h3 { margin: 0; font-size: 16px; }
+.selcdlg > form > .dlg-body { margin: 2px 0; padding: 2px; overflow: hidden; grid-template-rows: minmax(0, 1fr); }
+.selc { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.selc .sgrid { flex: 1 1 0; max-height: none; min-height: 0; border-color: #9aa; }
+.selc .selbar { display: flex; gap: 4px; align-items: center; }
+.selc .selbar > * { flex: none; width: auto; margin: 0; }
+.selc .selbar > input, .selc .selbar > #k_ship { flex: 1 1 0; min-width: 0; }
+.selc .selbar input, .selc .selbar select, .selc .selbar button { height: 30px; padding: 2px 8px; font-size: 14px; border-radius: 4px; white-space: nowrap; }
+.selc .selbar #k_by { font-weight: 700; }
+.selc .selbar button:disabled { opacity: .5; cursor: default; }
+.selcdlg .dlg-btns { align-items: center; }
+.selcdlg .dlg-btns > button { padding: 4px 18px; }
+.selcdlg .dlg-btns .pickpg { margin: 0 0 0 auto; white-space: nowrap; }
+@media (max-width: 640px) { .selcdlg .dlg-btns, .selc .selbar { flex-wrap: wrap; } .selc .selbar > input, .selc .selbar > #k_ship { flex-basis: 55%; } }
 .selc .sgrid:focus { outline: none; }
 .selp td.z { color: #bbb; }
 .selp td.addr { max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
