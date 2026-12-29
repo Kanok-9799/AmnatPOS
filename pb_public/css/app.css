@@ -1163,7 +1163,7 @@ dialog.selcdlg:has(.selc.lemon) { height: fit-content; }
 .selcdlg .dlg-btns { align-items: center; }
 .selcdlg .dlg-btns > button { padding: 4px 18px; }
 .selcdlg .dlg-btns .pickpg { margin: 0 0 0 auto; white-space: nowrap; }
-@media (max-width: 640px) { .selcdlg .dlg-btns, .selc .selbar { flex-wrap: wrap; } .selc .selbar > input { flex-basis: 55%; } }
+@media (max-width: 640px) { .selcdlg .dlg-btns, .selc .selbar { flex-wrap: wrap; } .selc .selbar > input { flex-basis: 55%; } .selc .selbar > #k_shipq { order: 1; flex-basis: 100%; } }
 .selc .sgrid:focus { outline: none; }
 .selp td.z { color: #bbb; }
 .selp td.addr { max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
