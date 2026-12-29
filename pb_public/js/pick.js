@@ -306,9 +306,10 @@ const CONTACT = {
       ["barcode", "Barcode", ["barcode"]],
       ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
     ],
-    heads: ["Name (ชื่อลูกค้า)", "Mobile (เบอร์มือถือ)", "Tel (เบอร์โทรศัพท์)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก", "~ID", "~รหัส", "~Barcode"],
-    sort: ["name", "mobile", "tel", "address", "tax_id", "rd_branch", "contact", "credit_days", "discount_pct", "credit_limit", "price_level", "member_level", "legacy_no", "code", "barcode"],
-    row: (c) => `<td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td><td class="n min">${idn(c.legacy_no)}</td><td class="min">${esc(c.code)}</td><td class="min">${esc(c.barcode)}</td>`,
+    // the owner's order: name, contact, phone, address, tax ID; then the rest
+    heads: ["ชื่อลูกค้า", "ชื่อผู้ติดต่อ", "เบอร์มือถือ", "เบอร์โทรศัพท์", "ที่อยู่", "เลขผู้เสียภาษี", "ชื่อสาขาตามกรมสรรพากร", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก", "~ID", "~รหัส", "~Barcode"],
+    sort: ["name", "contact", "mobile", "tel", "address", "tax_id", "rd_branch", "credit_days", "discount_pct", "credit_limit", "price_level", "member_level", "legacy_no", "code", "barcode"],
+    row: (c) => `<td class="nm">${esc(c.name)}</td><td class="ct">${esc(c.contact)}</td><td class="ph">${esc(c.mobile)}</td><td class="ph">${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td><td class="n min">${idn(c.legacy_no)}</td><td class="min">${esc(c.code)}</td><td class="min">${esc(c.barcode)}</td>`,
     can: () => auth.can("AddCustomer"),
   },
   suppliers: {
@@ -321,9 +322,9 @@ const CONTACT = {
       ["code", "รหัสเจ้าหนี้", ["code"]],
       ["tax", "เลขผู้เสียภาษี", ["tax_id"]],
     ],
-    heads: ["ชื่อเจ้าหนี้", "เบอร์มือถือ", "เบอร์โทรศัพท์", "ที่อยู่", "เลขผู้เสียภาษี", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "FAX", "~ID", "~รหัส"],
-    sort: ["name", "mobile", "tel", "address", "tax_id", "rd_branch", "contact", "credit_days", "discount_pct", "fax", "legacy_no", "code"],
-    row: (c) => `<td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.fax)}</td><td class="n min">${idn(c.legacy_no)}</td><td class="min">${esc(c.code)}</td>`,
+    heads: ["ชื่อเจ้าหนี้", "ชื่อผู้ติดต่อ", "เบอร์มือถือ", "เบอร์โทรศัพท์", "ที่อยู่", "เลขผู้เสียภาษี", "ชื่อสาขาตามกรมสรรพากร", "#เครดิต (วัน)", "#ส่วนลด (%)", "FAX", "~ID", "~รหัส"],
+    sort: ["name", "contact", "mobile", "tel", "address", "tax_id", "rd_branch", "credit_days", "discount_pct", "fax", "legacy_no", "code"],
+    row: (c) => `<td class="nm">${esc(c.name)}</td><td class="ct">${esc(c.contact)}</td><td class="ph">${esc(c.mobile)}</td><td class="ph">${esc(c.tel)}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.fax)}</td><td class="n min">${idn(c.legacy_no)}</td><td class="min">${esc(c.code)}</td>`,
     can: () => auth.can("AddSupplier"),
   },
 };
@@ -378,8 +379,9 @@ export async function pickContact(collection, title, { ship = false } = {}) {
         box.innerHTML = !c ? "" :
           `<div><b>${esc(c.name)}</b>${c.rd_branch ? ` <span>(${esc(c.rd_branch)})</span>` : ""}</div>` +
           `<div class="ids">${[["ID", idn(c.legacy_no)], ["รหัส", c.code], ["Barcode", c.barcode]].filter((x) => x[1]).map((x) => `${x[0]} ${esc(x[1])}`).join(" · ")}</div>` +
+          `<div class="cols">${it("ผู้ติดต่อ", c.contact)}${it("โทร", [...new Set([c.mobile, c.tel].map((x) => (x || "").trim()).filter(Boolean))].join(" , "))}</div>` +
           `<div>${it("ที่อยู่", fullAddr(c))}</div>` +
-          `<div class="cols">${it("เลขผู้เสียภาษี", c.tax_id)}${it("ผู้ติดต่อ", c.contact)}${it("โทร", [...new Set([c.mobile, c.tel].map((x) => (x || "").trim()).filter(Boolean))].join(" , "))}</div>`;
+          `<div>${it("เลขผู้เสียภาษี", c.tax_id)}</div>`;
         box.scrollTop = 0;
       };
       // shipping addresses of the picked row; the ใช้บ่อย one is chosen by default
