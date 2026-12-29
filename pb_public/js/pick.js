@@ -308,7 +308,6 @@ const CONTACT = {
     ],
     heads: ["ID", "รหัสลูกค้า", "Barcode", "Name (ชื่อลูกค้า)", "Mobile (เบอร์มือถือ)", "Tel (เบอร์โทรศัพท์)", "Full Address (ที่อยู่แบบเต็ม)", "Tax Code (เลขผู้เสียภาษี)", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "#วงเงินเครดิต", "#ช่องราคาขาย", "ระดับสมาชิก"],
     sort: ["legacy_no", "code", "barcode", "name", "mobile", "tel", "address", "tax_id", "rd_branch", "contact", "credit_days", "discount_pct", "credit_limit", "price_level", "member_level"],
-    per: 10, // owner, 2569-12-29: 10 customers at a time, so their shipping addresses fit under them
     row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td>${esc(c.barcode)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.mobile)}</td><td>${esc(c.tel)}</td><td class="addr">${esc(fullAddr(c))}</td><td>${esc(c.tax_id)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}${zc(c.credit_limit)}<td class="n">${c.price_level || 1}</td><td>${esc(c.member_level || "")}</td>`,
     can: () => auth.can("AddCustomer"),
   },
@@ -324,7 +323,6 @@ const CONTACT = {
     ],
     heads: ["ID", "รหัสเจ้าหนี้", "ชื่อเจ้าหนี้", "ชื่อสาขาตามกรมสรรพากร", "Default Contact Name (ชื่อผู้ติดต่อ)", "#เครดิต (วัน)", "#ส่วนลด (%)", "เบอร์โทรศัพท์", "เบอร์มือถือ", "FAX", "เลขผู้เสียภาษี", "ที่อยู่"],
     sort: ["legacy_no", "code", "name", "rd_branch", "contact", "credit_days", "discount_pct", "tel", "mobile", "fax", "tax_id", "address"],
-    per: PER,
     row: (c) => `<td class="n">${idn(c.legacy_no)}</td><td>${esc(c.code)}</td><td class="nm">${esc(c.name)}</td><td>${esc(c.rd_branch)}</td><td>${esc(c.contact)}</td>${zc(c.credit_days, 0)}${zc(c.discount_pct)}<td>${esc(c.tel)}</td><td>${esc(c.mobile)}</td><td>${esc(c.fax)}</td><td>${esc(c.tax_id)}</td><td class="addr">${esc(c.address)}</td>`,
     can: () => auth.can("AddSupplier"),
   },
@@ -433,7 +431,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
       let seq = 0;
       const load = async (page = 1) => {
         const my = ++seq;
-        const r = await col(collection).list({ filter: filter(), sort: sorter.sort() || "name,id", page, perPage: d.per });
+        const r = await col(collection).list({ filter: filter(), sort: sorter.sort() || "name,id", page, perPage: PER });
         if (my !== seq) return; // a newer search is on its way
         pg.set(r);
         rows = r.items;
@@ -443,7 +441,7 @@ export async function pickContact(collection, title, { ship = false } = {}) {
           : `<tr><td colspan="${d.heads.length}" class="mut">ไม่พบ${d.noun} (กด เพิ่ม เพื่อเพิ่ม${d.noun}ใหม่)</td></tr>`;
         paint();
       };
-      const pg = pickPaging(dlg, "kpg", load, $("#kgrid", dlg), d.per <= 10);
+      const pg = pickPaging(dlg, "kpg", load, $("#kgrid", dlg));
       // a column head sorts every match on the server, not just the page on screen
       const sorter = sortableHeads($("#kgrid", dlg), () => d.sort, () => { sorter.mark(); run(); });
       sorter.mark();
